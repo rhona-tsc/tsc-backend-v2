@@ -404,6 +404,7 @@ const deputyJobSchema = new mongoose.Schema(
       { type: mongoose.Schema.Types.ObjectId, ref: "musician" },
     ],
 
+    managerAcceptanceEmail: { type: String, default: "", trim: true },
     directOfferRecipients: { type: [mongoose.Schema.Types.Mixed], default: [] },
     notifications: { type: [deputyJobNotificationSchema], default: [] },
 
