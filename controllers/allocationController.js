@@ -1,3 +1,4 @@
+import {claimDirectOffer, handleDirectOfferDecline} from '../services/directBookingOffers.js';
 import {replacementGoesToJobBoard} from '../utils/rosterEligibility.js';
 import { sharedRosterSkillEligibility } from '../utils/sharedRosterSkills.js';
 import { completeDeputyAdvertForAssignment } from '../services/deputyOutcomeEmailService.js';
@@ -334,7 +335,7 @@ export const getActLineupContext = async (board) => {
   return { act, lineup };
 };
 
-const completeAcceptedAssignment = async ({
+export const completeAcceptedAssignment = async ({
   board,
   assignment,
   musician = null,
@@ -614,7 +615,7 @@ const closeCompetingRoleOffers = async (winner) => {
         },
       },
     );
-    if (!isWinner) {
+    if (!isWinner && !other.meta?.directOfferJobId) {
       await sendInboundAcknowledgement({
         to: other.phone,
         body: "This role has now been allocated, so you no longer need to respond. Thank you. 🤍 TSC",
@@ -2289,6 +2290,13 @@ export const twilioInboundBooking = async (req, res) => {
       return res.status(200).send("<Response/>");
     }
 
+    if (msg.meta?.directOfferJobId && replyType !== 'YES') {
+      if (normalizePhone(fromRaw)!==normalizePhone(msg.phone)) return res.status(200).send('<Response/>');
+      await handleDirectOfferDecline({msg,replyType});
+      await sendInboundAcknowledgement({to:msg.phone,body:'Thank you for letting us know. Your reply has been recorded. TSC Assistant',isWhatsApp:true});
+      return res.status(200).send('<Response/>');
+    }
+
     // A late acceptance is valid only while this role has not already been won.
     // Check before changing the message so an old quick reply cannot overwrite
     // a confirmed musician on the booking board.
@@ -2317,8 +2325,10 @@ export const twilioInboundBooking = async (req, res) => {
       const eligibility = acceptanceContext.act && acceptingProfile ? await bookingRosterEligibility({act:acceptanceContext.act,lineup:acceptanceContext.lineup,board:currentBoard,candidate:acceptingProfile,member:acceptanceMember,roleSlotId:msg.roleSlotId,address:msg.formattedAddress}) : {eligible:true};
       if(!eligibility.eligible) {
         await EnquiryMessage.updateOne({_id:msg._id},{$set:{reply:'unavailable',repliedAt:new Date()}});
-        await updateBoardRoleSlot(msg,{status:'declined',respondedAt:new Date()});
-        await escalateToNextDeputy(msg);
+        if (!msg.meta?.directOfferJobId) {
+          await updateBoardRoleSlot(msg,{status:'declined',respondedAt:new Date()});
+          await escalateToNextDeputy(msg);
+        }
         await sendInboundAcknowledgement({to:msg.phone || fromRaw,body:'This lineup needs a different combination of musicians. Management will review the allocation. Thank you for replying.',isWhatsApp:/^whatsapp:/i.test(fromRaw)||Boolean(req.body?.WaId)});
         return res.status(200).send('<Response/>');
       }
@@ -2333,6 +2343,14 @@ export const twilioInboundBooking = async (req, res) => {
           isWhatsApp: /^whatsapp:/i.test(fromRaw) || Boolean(req.body?.WaId),
         });
         return res.status(200).send("<Response/>");
+      }
+    }
+
+    if (msg.meta?.directOfferJobId && replyType === 'YES') {
+      const claim = await claimDirectOffer({msg,from:fromRaw});
+      if (!claim) {
+        await sendInboundAcknowledgement({to:msg.phone,body:'This role has now been filled and the offer is closed. Thank you for considering it. TSC Assistant',isWhatsApp:true});
+        return res.status(200).send('<Response/>');
       }
     }
 
@@ -2444,6 +2462,7 @@ const booking = msg?.bookingRef
     email: email || acceptingContact.email,
     phone: msg.phone || acceptingContact.phone,
     offerRequestId: msg.enquiryId,
+    ...(msg.meta?.directOfferJobId ? {fee:Number(msg.fee),totalFee:Number(msg.fee),deputyJobId:msg.meta.directOfferJobId} : {}),
     status: "confirmed",
     respondedAt: new Date(),
     acceptedAt: new Date(),

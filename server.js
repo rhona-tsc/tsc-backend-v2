@@ -1,3 +1,4 @@
+import {reconcileDirectOfferAllocations} from './services/directBookingOffers.js';
 import {processPendingBookingRoleUpgrades} from './services/bookingRoleUpgrade.js';
 import {deliverDeputyOutcomeEmails} from './services/deputyOutcomeEmailService.js';
 import {processDependentBookingOffers} from './services/dependentBookingOffer.js';
@@ -925,6 +926,7 @@ cron.schedule("* * * * *", () => {
 
 // Notify other applicants after an allocation, respecting their separate preference.
 cron.schedule('* * * * *', () => {
+  reconcileDirectOfferAllocations().catch(error=>console.error('Direct offer reconciliation failed:',error.message));
   deliverDeputyOutcomeEmails().catch(error => console.error('Deputy outcome emails failed:', error.message));
 }, { timezone: 'Europe/London', noOverlap: true });
 

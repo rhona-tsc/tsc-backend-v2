@@ -1,3 +1,4 @@
+import {sendDirectOfferClosure} from './directBookingOffers.js';
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import Job from '../models/deputyJobModel.js';
@@ -28,9 +29,9 @@ export function deputyOutcomeRecipients(job) {
   const selectedIds = new Set([job.bookedMusicianId, job.allocatedMusicianId,
     ...(job.roleAllocations || []).filter(a => ['allocated', 'booked'].includes(a.status)).map(a => a.musicianId),
     ...(job.applications || []).filter(a => ['allocated', 'booked'].includes(a.status)).map(a => a.musicianId)].filter(Boolean).map(id));
-  const selectedEmails = new Set((job.applications || []).filter(a => selectedIds.has(id(a.musicianId))).map(a => email(a.email)).filter(Boolean));
+  const selectedEmails = new Set([...(job.applications || []),...(job.directOfferRecipients || [])].filter(a => selectedIds.has(id(a.musicianId))).map(a => email(a.email)).filter(Boolean));
   const seen = new Set();
-  return (job.applications || []).filter(a => {
+  return [...(job.applications || []), ...(job.directOfferRecipients || []).map(a=>({...a,status:'applied'}))].filter(a => {
     const to = email(a.email);
     if (!activeApplications.has(a.status) || !a.musicianId || selectedIds.has(id(a.musicianId)) || selectedEmails.has(to)) return false;
     const key = to || id(a.musicianId); if (seen.has(key)) return false; seen.add(key); return true;
@@ -43,7 +44,7 @@ export function buildDeputyOutcomeEmail({ job, recipient }) {
   const venue = job.venue || job.location || job.locationName || 'the advertised venue';
   const url = `${musicianEmailPreferencesUrl(recipient.to || recipient.email)}#deputy-filled-updates`;
   const subject = `Gig filled: ${role} — ${date}`;
-  const paragraphs = [`Hi ${name},`, `Thank you for putting yourself forward for the ${role} role at ${venue} on ${date}.`, 'The gig has now been filled. We really appreciate your interest and hope to work with you on another opportunity soon.', 'Prefer not to receive these updates? You can switch off “gig filled” emails separately and keep receiving new deputy opportunities.'];
+  const paragraphs = [`Hi ${name},`, `Thank you for considering the ${role} role at ${venue} on ${date}.`, 'The gig has now been filled. We really appreciate your interest and hope to work with you on another opportunity soon.', 'Prefer not to receive these updates? You can switch off “gig filled” emails separately and keep receiving new deputy opportunities.'];
   const text = [...paragraphs, `Manage gig-filled updates: ${url}`, 'Best wishes,\nTSC Assistant', buildTscEmailFooterText()].join('\n\n');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#222"><table role="presentation" width="100%"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" style="max-width:640px;background:white;border:1px solid #e5e7eb;border-radius:20px;overflow:hidden" cellpadding="0" cellspacing="0"><tr><td style="background:#111;padding:26px 24px;color:white"><p style="font-size:12px;letter-spacing:2px;color:#ff8585;font-weight:bold">THE SUPREME COLLECTIVE</p><h1 style="font-size:27px;margin:12px 0 0">The gig has now been filled</h1></td></tr><tr><td style="padding:28px 24px">${paragraphs.map(p=>`<p style="font-size:16px;line-height:26px;margin:0 0 18px">${escapeEmailHtml(p)}</p>`).join('')}<p style="margin:24px 0"><a href="${escapeEmailHtml(url)}" style="display:inline-block;background:#ff6667;padding:14px 22px;border-radius:8px;color:#111;font-weight:bold;text-decoration:none">Manage these updates</a></p><p style="line-height:25px">Best wishes,<br><strong>TSC Assistant</strong></p>${buildTscEmailFooter({audience:'musician'})}</td></tr></table></td></tr></table></body></html>`;
   return { subject, text, html };
@@ -93,7 +94,9 @@ export async function deliverDeputyOutcomeEmails({ now = new Date(), limit = 30,
       const messageId = `<deputy-filled-${createHash('sha256').update(row.eventKey).digest('hex')}@thesupremecollective.co.uk>`;
       await emails.updateOne({ _id: row._id }, { $set: { messageId } });
       const message = buildDeputyOutcomeEmail({ job, recipient: row });
-      const result = await send({ ...message, to: row.to, messageId, from: 'The Supreme Collective <hello@thesupremecollective.co.uk>', opportunityCategory: 'deputy_outcome' });
+      const directRecipient=(job.directOfferRecipients||[]).find(r=>id(r.musicianId)===id(row.musicianId));
+      const whatsappResult=directRecipient ? await sendDirectOfferClosure({job,recipient:{...directRecipient,email:row.to,firstName:row.firstName}}) : null;
+      const result = whatsappResult || await send({ ...message, to: row.to, messageId, from: 'The Supreme Collective <hello@thesupremecollective.co.uk>', opportunityCategory: 'deputy_outcome' });
       if (result?.skipped) { await emails.updateOne({ _id: row._id }, { $set: { status: 'skipped', reason: result.reason } }); results.push('skipped'); continue; }
       if (!result?.ok) {
         const definitive = ['EAUTH','ECONNECTION','EDNS','EENVELOPE'].includes(result?.code) || [421,450,451,452,535,550,551,552,553,554].includes(result?.responseCode);
@@ -102,7 +105,7 @@ export async function deliverDeputyOutcomeEmails({ now = new Date(), limit = 30,
         results.push(retry ? 'retry' : 'uncertain'); continue;
       }
       await emails.updateOne({ _id: row._id }, { $set: { status: 'sent', sentAt: new Date(), providerMessageId: result.messageId || messageId, reason: '' } });
-      await jobs.updateOne({ _id: row.jobId, 'notifications.providerMessageId': { $ne: result.messageId || messageId } }, { $push: { notifications: { musicianId: row.musicianId, email: row.to, channel: 'email', type: 'application_filled', status: 'sent', subject: message.subject, providerMessageId: result.messageId || messageId, sentAt: new Date() } } });
+      await jobs.updateOne({ _id: row.jobId, 'notifications.providerMessageId': { $ne: result.messageId || messageId } }, { $push: { notifications: { musicianId: row.musicianId, email: row.to, channel: whatsappResult ? 'whatsapp' : 'email', type: 'application_filled', status: 'sent', subject: message.subject, providerMessageId: result.messageId || messageId, sentAt: new Date() } } });
       results.push('sent');
     } catch (error) {
       await emails.updateOne({ _id: row._id, status: 'sending' }, { $set: { status: 'uncertain', reason: error.message } }); results.push('uncertain');
