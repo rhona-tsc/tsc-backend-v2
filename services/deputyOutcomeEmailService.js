@@ -31,7 +31,7 @@ export function deputyOutcomeRecipients(job) {
     ...(job.applications || []).filter(a => ['allocated', 'booked'].includes(a.status)).map(a => a.musicianId)].filter(Boolean).map(id));
   const selectedEmails = new Set([...(job.applications || []),...(job.directOfferRecipients || [])].filter(a => selectedIds.has(id(a.musicianId))).map(a => email(a.email)).filter(Boolean));
   const seen = new Set();
-  return [...(job.applications || []), ...(job.directOfferRecipients || []).map(a=>({...a,status:'applied'}))].filter(a => {
+  return [...(job.applications || []), ...(job.directOfferRecipients || []).filter(a=>a.approvedDeputy===true&&!a.revoked).map(a=>({...a,status:'applied'}))].filter(a => {
     const to = email(a.email);
     if (!activeApplications.has(a.status) || !a.musicianId || selectedIds.has(id(a.musicianId)) || selectedEmails.has(to)) return false;
     const key = to || id(a.musicianId); if (seen.has(key)) return false; seen.add(key); return true;
