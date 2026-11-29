@@ -355,6 +355,7 @@ const deputyJobSchema = new mongoose.Schema(
         "sent_to_matches",
         "applications_open",
         "allocated",
+        "direct_offer_accepted",
         "booking_confirmed",
         "act_deputy_search",
         "closed",
