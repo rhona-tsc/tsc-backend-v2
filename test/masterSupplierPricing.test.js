@@ -70,3 +70,9 @@ test('hidden historical lineups do not lower public minimum prices',async()=>{
  assert.equal(minimumSupplierPrice(enquiry),1000);
  assert.equal(minimumSupplierPrice({...act,hiddenWebsiteLineupIds:[]}),500);
 });
+
+test('catalogue size uses performers rather than adding the non-performing manager',async()=>{
+ const {buildCard}=await import('../services/buildActFilterCard.js');
+ const card=buildCard({_id:'test-act',tscName:'Test',hiddenWebsiteLineupIds:['duo'],lineups:[{lineupId:'duo',actSize:'Duo',bandMembers:[{instrument:'Vocals'},{instrument:'Keys'}]},{lineupId:'band',actSize:'4-Piece',bandMembers:[{instrument:'Vocals'},{instrument:'Bass'},{instrument:'Guitar'},{instrument:'Drums'},{instrument:'Manager',isManager:true}]}]});
+ assert.equal(card.smallestLineupSize,4);assert.equal(card.lineups.length,1);
+});

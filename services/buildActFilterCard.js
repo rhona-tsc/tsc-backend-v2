@@ -125,8 +125,8 @@ function smallestLineupSize(act) {
   let min = null;
   for (const l of asArr(act?.lineups)) {
     const n =
-      Number(l?.bandMembers?.length) ||
-      Number(l?.members?.length) ||
+      Number(String(l?.actSize || l?.size || l?.label || '').match(/\d+/)?.[0]) ||
+      asArr(l?.bandMembers || l?.members).filter(m=>!isManagerMember(m)&&!m?.isManager&&!m?.isNonPerformer).length ||
       Number(l?.sizeNumeric) ||
       null;
     if (isNum(n)) min = min === null ? n : Math.min(min, n);
