@@ -2,14 +2,25 @@ import {clientEventSheetUrl} from './bookingClientLinks.js';
 import {finalDetailsDueISO} from './finalDetailsDueDate.js';
 import {automation37SendISO} from './automation37Schedule.js';
 import {isWeddingBooking} from './referralDiscountCode.js';
+import {brandedClientAutomationEmail} from './brandedClientAutomationEmail.js';
 export const hasSeparateDetailsReminders = row => row?.importMetadata?.separateEventDetailsReminders === true;
 export const referralSendISO = row => {
   if(!row?.importMetadata?.referralEmailEnabled || !isWeddingBooking(row) || !row.referralDiscountCode || row.bookingStatus==='cancelled') return '';
   const d=new Date(`${row.eventDateISO}T12:00:00Z`);if(Number.isNaN(d.getTime()))return '';d.setUTCDate(d.getUTCDate()+30);return d.toISOString().slice(0,10);
 };
 export function separateDetailsEmail(row,number){
-  const date=finalDetailsDueISO(row);const formatted=new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
-  const today=Number(number)===38;return {subject:`Event sheet and playlists due ${today?'today':'soon'}`,text:[`Hi ${row.clientFirstNames||'there'},`,'',`Your completed event sheet and playlists are due ${today?'today':`on ${formatted}`}. Please check the running order, venue access, contacts and any outstanding details, and add any between-set playlist requests.`,...(row.importMetadata?.afternoonPerformanceReminder?[row.importMetadata.afternoonPerformanceReminder]:[]),'',`Follow This Link to your Event Sheet: ${clientEventSheetUrl(row)}`,'','If you have already completed these details, thank you. Please keep the sheet updated if anything changes.','Payment has a separate deadline shown on your invoice; this reminder does not change that date.','','Any questions, please reply to this email.','','Warmest wishes,','Rhona ✨'].join('\n')};
+  const date=finalDetailsDueISO(row),day=new Date(`${date}T12:00:00Z`),n=day.getUTCDate(),lastTwo=n%100;
+  const suffix=lastTwo>=11&&lastTwo<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
+  const formatted=Number.isNaN(day.getTime())?'agreed date':`${n}${suffix} of ${day.toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'})}`;
+  const today=Number(number)===38;
+  return brandedClientAutomationEmail({subject:`Automated Reminder: Event Sheet and Playlists Due ${today?'Today':'Soon'}`,text:[
+    `Hi ${row.clientFirstNames||'there'},`,'',
+    `Your completed event sheet and playlists are due ${today?'today':`on the ${formatted}`}. Please check the running order, venue access, contacts and any outstanding details, and add any between-set playlists.`,
+    ...(row.importMetadata?.afternoonPerformanceReminder?[row.importMetadata.afternoonPerformanceReminder]:[]),'',
+    `Follow This Link to your Event Sheet: ${clientEventSheetUrl(row)}`,'',
+    'If you have already completed these details, thank you, and you can disregard this email.','',
+    "Any questions, please don't hesitate to reach out",'',
+    'Warmest wishes,','Rhona ✨'].join('\n')});
 }
 export function referralEmail(row,rule,actName){
   if(!referralSendISO(row))throw Error('Referral email prerequisites missing');

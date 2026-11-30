@@ -1,4 +1,5 @@
 import {clientEventSheetUrl, externalClientLink, clientAutomationReviewPending} from '../utils/bookingClientLinks.js';
+import {brandedClientAutomationEmail} from '../utils/brandedClientAutomationEmail.js';
 import {hasSeparateDetailsReminders, separateDetailsEmail, referralSendISO, referralEmail} from '../utils/bookingClientSequence.js';
 import { balanceDueISO, balanceReminderISO, BALANCE_PAYMENT_POLICY } from '../utils/balanceDueDate.js';
 import { automationCc } from "../utils/automationCc.js";
@@ -401,6 +402,7 @@ const emailShell = (content) => `
   </div>`;
 
 const emailParagraph = (value) => `<p style="margin:0 0 18px;font-size:15px;line-height:1.8;">${escapeEmailHtml(value)}</p>`;
+export const buildClientReviewEmail=(rule,row)=>brandedClientAutomationEmail(renderReviewPlanEmail(rule,row,resolveBookedActName({board:row})||'the band'));
 const emailLink = (label, url) => `<p style="margin:0 0 18px;font-size:15px;line-height:1.8;"><a href="${escapeEmailHtml(url)}" style="color:#ff6667;font-weight:700;">${escapeEmailHtml(label)}</a></p>`;
 
 export const buildAutomation16Email = (row) => {
@@ -856,6 +858,11 @@ export const APPROVED_CLIENT_AUTOMATION_EMAILS = [
   "sarah.murphy11@hotmail.co.uk",
   "sue_young1576@hotmail.com",
   "two.brewers@brunningandprice.co.uk",
+  "jadelapper@hotmail.co.uk",
+  "laramcleod@hotmail.co.uk",
+  "katyrobertson8880@googlemail.com",
+  "danielandisabelle.wedding@gmail.com",
+  "oliviaandrob2211@gmail.com",
 ];
 
 export const APPROVED_CLIENT_AUTOMATION_BOOKING_REFS = [
@@ -869,6 +876,11 @@ export const APPROVED_CLIENT_AUTOMATION_BOOKING_REFS = [
   "261011277662",
   "UUZfW",
   "BBM 499 BREWERS",
+  "CONTRACT_A88462",
+  "BBM 306 MCLEOD",
+  "LMM32609",
+  "2Ehgo",
+  "260201244092",
 ];
 
 const configuredAllowlist = () => new Set([
@@ -1104,6 +1116,7 @@ export const runClientAutomations = async ({
       attachInvoice = false,
       extrasOnly = false,
     }) => {
+      if(row.importMetadata?.clientAutomationMode==='reviews_only' && !reviewPlanItems(row).some(item=>Number(item.automationNumber)===Number(automationNumber))) {summary.skipped+=1;return;}
       if (!recipient || !schedule.eligible || schedulingRow.automationDeliveries.some(item => item.status === 'sent' && Number(item.automationNumber) === Number(automationNumber))) {
         summary.skipped += 1;
         return;
@@ -1176,17 +1189,19 @@ export const runClientAutomations = async ({
         continue;
       }
       try {
-        const email = renderReviewPlanEmail(rule, row, resolveBookedActName({ board: row }) || "the band");
+        const email = buildClientReviewEmail(rule,row);
         await sendClientAutomation({
           automationKey: `automation-${number}-booking-review-request`,
           automationNumber: number,
           schedule,
-          email: { ...email, html: emailShell(`<p style="margin:0 0 20px;font-size:16px;line-height:1.7;">${automationBodyToHtml(email.text)}</p>`) },
+          email,
         });
       } catch {
         summary.failed += 1;
       }
     }
+
+    if(row.importMetadata?.clientAutomationMode==='reviews_only')continue;
 
     if ((isBalancePaid(row) && !hasUnifiedClientDeadline(row)) || isEncoreBooking(row)) summary.skipped += 1;
     else await sendClientAutomation({
@@ -1214,7 +1229,7 @@ export const runClientAutomations = async ({
     if (hasSeparateDetailsReminders(row) && !isEncoreBooking(row)) {
       for (const number of [37,38]) {
         const email=separateDetailsEmail(row,number);
-        await sendClientAutomation({automationKey:`automation-${number}-event-sheet-playlist`,automationNumber:number,schedule:eventDetailsReminderSchedule(row,number,todayISO),email:{...email,html:emailShell(automationBodyToHtml(email.text))}});
+        await sendClientAutomation({automationKey:`automation-${number}-event-sheet-playlist`,automationNumber:number,schedule:eventDetailsReminderSchedule(row,number,todayISO),email});
       }
     }
     const referralISO=referralSendISO(row);
