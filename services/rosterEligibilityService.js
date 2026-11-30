@@ -1,3 +1,6 @@
+import {paCandidateEligibility} from '../utils/paAllocation.js';
+import {paHistory} from './paAllocationService.js';
+import {regionalLineup} from '../utils/regionalLineup.js';
 import Musician from '../models/musicianModel.js';
 import { bookingAssignments } from '../utils/bookingAllocationPolicy.js';
 import { sharedRosterSkillEligibility } from '../utils/sharedRosterSkills.js';
@@ -18,6 +21,8 @@ export async function bookingRosterEligibility({
   address,
 }) {
   const policy = await getRosterPolicy(act._id);
+  lineup=regionalLineup(lineup,policy,board);
+  member=(lineup?.bandMembers||[]).find(m=>String(m._id)===String(member?._id))||member;
   const eligibility = rosterEligibilityForBooking({
     board,
     policy,
@@ -29,7 +34,12 @@ export async function bookingRosterEligibility({
     address: address || board?.address || board?.venueAddress || "",
     county: board?.county,
   });
-  if(!eligibility.eligible || !policy?.sharedSkillRequirements?.length)return eligibility;
+  if(!eligibility.eligible)return eligibility;
+  const pa=paCandidateEligibility({candidate,member,roleSlotId,board,lineup,policy,
+    history:policy?.paAllocation?.enabled?await paHistory({board,lineup,policy}):[]});
+  if(!pa.eligible)return pa;
+  Object.assign(eligibility,pa);
+  if(!policy?.sharedSkillRequirements?.length)return eligibility;
   const profiles=await getBookingSkillProfiles(board||{},[candidate]);
   const shared=sharedRosterSkillEligibility({board,lineup,policy,candidate,member,roleSlotId,profiles});
   return {...eligibility,...shared};

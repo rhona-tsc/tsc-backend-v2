@@ -1,3 +1,6 @@
+import {regionalLineup} from '../utils/regionalLineup.js';
+import {paAllocationState,paDuties,paDutyOnlyDecline,assignmentAfterPaOffer} from '../utils/paAllocation.js';
+import {paHistory,processBookingPaAllocation} from '../services/paAllocationService.js';
 import {claimDirectOffer, handleDirectOfferDecline} from '../services/directBookingOffers.js';
 import {replacementGoesToJobBoard} from '../utils/rosterEligibility.js';
 import { sharedRosterSkillEligibility } from '../utils/sharedRosterSkills.js';
@@ -332,7 +335,8 @@ export const getActLineupContext = async (board) => {
         String(entry?._id || "") === requestedLineup ||
         String(entry?.lineupId || "") === requestedLineup,
     ) || act?.lineups?.[0] || null;
-  return { act, lineup };
+  const policy=act?await getRosterPolicy(act._id):null;
+  return { act, lineup:regionalLineup(lineup,policy,board) };
 };
 
 export const completeAcceptedAssignment = async ({
@@ -941,6 +945,16 @@ export const withdrawMyBooking = async (req, res) => {
 
 export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
   if(msg.bookingBoardItemId){const current=await bookingBoardItem.findById(msg.bookingBoardItemId).lean();if(current&&(activeAllocationHold(current,msg.roleSlotId)||vocalistAllocationBlocked(current,msg.meta?.role||String(msg.duties||" ").split(" · ")[0])))return null;}
+  if(msg.bookingBoardItemId&&act?._id){
+    const board=await bookingBoardItem.findById(msg.bookingBoardItemId).lean();
+    const policy=await getRosterPolicy(act._id);
+    if(policy?.paAllocation?.enabled){
+      const lineup=regionalLineup(act.lineups?.find(l=>[l._id,l.lineupId].some(i=>String(i)===String(msg.lineupId))),policy,board);
+      const pa=paAllocationState({board,lineup,policy,history:await paHistory({board,lineup,policy})});
+      const role=normaliseAllocationRole(msg.meta?.role||String(msg.duties||'').split(' · ')[0]);
+      if(pa&&pa.slots.some(s=>s.role===role)&&!pa.provider&&!msg.meta?.paRequired)return null;
+    }
+  }
   if(!(Number(msg.fee)>0))return null;
   // Earlier offers stay in the act's chain; the final-week review posts
   // unfilled roles publicly even if an act-deputy offer is still unanswered.
@@ -974,7 +988,7 @@ export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
   const role = String(msg.meta?.role || String(msg.duties || "Musician").split(" · ")[0]).trim();
   const eventDate = String(msg.meta?.MetaISODate || "").slice(0, 10);
   const fee = Number(msg.fee || 0) || 0;
-  let essentialRoles=[];
+  let essentialRoles=msg.meta?.paRequired?[...paDuties]:[];
   if(msg.bookingBoardItemId){
     const board=await bookingBoardItem.findById(msg.bookingBoardItemId).lean();
     const policy=await getRosterPolicy(act._id);
@@ -1436,6 +1450,8 @@ export const offerBookingRole = async (req, res) => {
     }
     const rosterCheck = await bookingRosterEligibility({act,lineup,board,candidate:musician,member:originalBandMember,roleSlotId,address});
     if(!rosterCheck.eligible) return res.status(409).json({success:false,code:"ROSTER_INELIGIBLE",message:rosterCheck.reason});
+    for(const duty of rosterCheck.requiredDuties||[])if(!duties.includes(duty))duties.push(duty);
+    const allocationDuties=[role,...duties, ...roleWithSchedule.split(' · ').slice(1).filter(d=>!duties.includes(d))].join(' · ');
     const name = musicianDisplayName(musician);
     const smsBody = buildBookingSMS({
       firstName: firstNameOf(musician),
@@ -1443,7 +1459,7 @@ export const offerBookingRole = async (req, res) => {
       formattedAddress: address,
       fee,
       currency,
-      duties: roleWithSchedule,
+      duties: allocationDuties,
       actName: act.tscName || act.name || board.actName || "the band",
       requestId,
     });
@@ -1458,7 +1474,7 @@ export const offerBookingRole = async (req, res) => {
         requestId,
         variables: {
           "1": firstNameOf(musician), "2": formattedDate, "3": address,
-          "4": sanitizeFee(fee), "5": roleWithSchedule,
+          "4": sanitizeFee(fee), "5": allocationDuties,
           "6": act.tscName || act.name || board.actName || "the band", "7": requestId,
         },
         smsBody,
@@ -1469,7 +1485,7 @@ export const offerBookingRole = async (req, res) => {
           actName: act.tscName || act.name || board.actName,
           date: formattedDate,
           address,
-          duties: roleWithSchedule,
+          duties: allocationDuties,
           fee,
         },
       });
@@ -1488,7 +1504,7 @@ export const offerBookingRole = async (req, res) => {
         originalBandMemberId,
         candidateSource: req.body?.candidateSource || "search",
         phone: contact.phone,
-        duties: roleWithSchedule,
+        duties: allocationDuties,
         fee: fee ? String(fee) : "",
         formattedDate,
         formattedAddress: address,
@@ -1499,14 +1515,15 @@ export const offerBookingRole = async (req, res) => {
           actName: act.tscName || act.name || board.actName || "",
           MetaActId: String(act._id), MetaISODate: dateISO, MetaAddress: address,
           kind: "booking", bookingRef: board.bookingRef || "", currency, role,
+          paDutyTransferOnly:rosterCheck.paDutyTransfer===true,
         },
         calendar: { attendeeEmail: contact.email, calendarStatus: "needsAction" },
       });
 
-      await AvailabilityModel.findOneAndUpdate(
+      if(!rosterCheck.paDutyTransfer)await AvailabilityModel.findOneAndUpdate(
         { actId: act._id, lineupId: lineup?._id || lineup?.lineupId || null, dateISO, phone: contact.phone },
         {
-          $setOnInsert: { musicianId: musician._id, duties: roleWithSchedule, fee: fee ? String(fee) : "", formattedDate, formattedAddress: address },
+          $setOnInsert: { musicianId: musician._id, duties: allocationDuties, fee: fee ? String(fee) : "", formattedDate, formattedAddress: address },
           $set: { status: "sent", reply: null, bookingId: board.bookingRef || String(board._id), updatedAt: new Date() },
         },
         { upsert: true, new: true },
@@ -1525,7 +1542,7 @@ export const offerBookingRole = async (req, res) => {
       };
       const current = Array.isArray(board.assignedMusicians) ? board.assignedMusicians : [];
       const index = current.findIndex((entry) => entry.roleSlotId === roleSlotId);
-      if (index >= 0) current[index] = candidate;
+      if (index >= 0) current[index] = assignmentAfterPaOffer(current[index],candidate,rosterCheck.paDutyTransfer);
       else current.push(candidate);
       board.assignedMusicians = current;
       board.bookingMusicians = current;
@@ -1538,7 +1555,7 @@ export const offerBookingRole = async (req, res) => {
       await board.save();
     }
 
-    return res.json({ success: true, dryRun, requestId, roleSlotId, musician: { _id: musician._id, name, ...contact } });
+    return res.json({ success: true, dryRun, requestId, roleSlotId, duties, fee, paDutyTransfer:rosterCheck.paDutyTransfer===true, musician: { _id: musician._id, name, ...contact } });
   } catch (error) {
     console.error("offerBookingRole error", error);
     return res.status(500).json({ success: false, message: error?.message || "Failed to send availability request" });
@@ -1581,6 +1598,7 @@ export const confirmBookingRole = async (req, res) => {
     if (!hasPositiveAllocationFee(fee)) {
       return allocationFeeRequiredResponse(res);
     }
+    for(const duty of rosterCheck.requiredDuties||[])if(!duties.includes(duty))duties.push(duty);
     const contact = candidateContact(musician);
     const current = Array.isArray(board.assignedMusicians) ? board.assignedMusicians : [];
     const index = current.findIndex((entry) => entry.roleSlotId === roleSlotId);
@@ -1760,7 +1778,7 @@ export const triggerBookingRequests = async (req, res) => {
 
     // Resolve lineup
     const allLineups = Array.isArray(act.lineups) ? act.lineups : [];
-    const lineup = lineupId
+    let lineup = lineupId
       ? allLineups.find(
           (l) =>
             String(l._id) === String(lineupId) ||
@@ -1772,6 +1790,9 @@ export const triggerBookingRequests = async (req, res) => {
       return res.json({ success: false, message: "No lineup found for act" });
     }
 
+    const regionalPolicy=await getRosterPolicy(act._id);
+    const bookingLocation=bookingId||bookingRef?await resolveBoardItem(bookingId||bookingRef):{address};
+    lineup=regionalLineup(lineup,regionalPolicy,bookingLocation||{address});
     let members = Array.isArray(lineup.bandMembers) ? lineup.bandMembers : [];
     const allocationBoard = bookingId||bookingRef ? await resolveBoardItem(bookingId||bookingRef) : await bookingBoardItem.findOne({actId:act._id,eventDateISO:dateISO,bookingStatus:{$ne:'cancelled'}}).lean();
     members=members.filter(m=>!vocalistAllocationBlocked(allocationBoard||{lineupComposition:members.map(p=>p.instrument)},m.instrument,lineup));
@@ -1844,7 +1865,13 @@ export const triggerBookingRequests = async (req, res) => {
       (await ensureBookingEvent({booking,bookingRef:resolvedBookingRef,
         assignedMusicians:allocationBoard?.assignedMusicians || []})).event;
 
-    const rosterPolicy = await getRosterPolicy(act._id);
+    const rosterPolicy = regionalPolicy;
+    const paState=paAllocationState({board:allocationBoard||{address},lineup,policy:rosterPolicy});
+    if(paState&&allocationBoard){
+      const paResult=await processBookingPaAllocation(allocationBoard._id,{dryRun,startOriginals:true});
+      sent.push({paAllocation:paResult});
+      members=members.filter(m=>![paState.guitar.role,paState.bass.role].includes(m.instrument));
+    }
     for (const originalMember of members) {
       const bookingSlotId=bookingRolePlan(allocationBoard || {},lineup).find(s=>String(s.member?._id)===String(originalMember._id))?.roleSlotId;
       const m=selectRosterMemberForBooking({board:allocationBoard,roleSlotId:bookingSlotId,member:originalMember,lineup,policy:rosterPolicy,address,assignments:allocationBoard?.assignedMusicians || []});
@@ -2463,6 +2490,7 @@ const booking = msg?.bookingRef
     phone: msg.phone || acceptingContact.phone,
     offerRequestId: msg.enquiryId,
     ...(msg.meta?.directOfferJobId ? {fee:Number(msg.fee),totalFee:Number(msg.fee),deputyJobId:msg.meta.directOfferJobId} : {}),
+    ...(msg.meta?.paDutyTransferOnly ? {fee:Number(msg.fee),totalFee:Number(msg.fee),duties:paDuties} : {}),
     status: "confirmed",
     respondedAt: new Date(),
     acceptedAt: new Date(),
@@ -2550,6 +2578,13 @@ const booking = msg?.bookingRef
     // ---------------------------------------------------------
     // 6️⃣ NO_LOC — decline just this one enquiry
     // ---------------------------------------------------------
+    if(paDutyOnlyDecline(msg,replyType)) {
+      await EnquiryMessage.updateOne({_id:msg._id},{$set:{reply:'no',repliedAt:new Date(),status:'read'}});
+      await escalateToNextDeputy(msg);
+      await sendInboundAcknowledgement({to:msg.phone||fromRaw,body:'Thanks for letting us know. Your existing bass allocation stays confirmed; we will arrange PA cover separately.',isWhatsApp:/^whatsapp:/i.test(fromRaw)||Boolean(req.body?.WaId)});
+      return res.status(200).send('<Response/>');
+    }
+
     if (replyType === "NO_LOC") {
       console.log("🟠 NO_LOC — decline this booking only");
 
@@ -2621,7 +2656,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       return false;
     }
 
-    const lineup =
+    let lineup =
       act.lineups?.find(
         (l) =>
           String(l._id) === String(msg.lineupId) ||
@@ -2644,6 +2679,17 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
     const role=String(msg.meta?.role || String(msg.duties||"").split(" · ")[0]).trim();
     if (rosterBoard.allocation?.managerApprovalRequired && isVocalRole(role)) return false;
     if(vocalistAllocationBlocked(rosterBoard,role,lineup))return false;
+    const rosterPolicy=await getRosterPolicy(act._id);
+    lineup=regionalLineup(lineup,rosterPolicy,rosterBoard);
+    const paState=paAllocationState({board:rosterBoard,lineup,policy:rosterPolicy});
+    if(paState&&paState.slots.some(s=>s.role===normaliseAllocationRole(role))){
+      if(!dryRun&&msg._id){
+        await EnquiryMessage.updateOne({_id:msg._id},{$set:{autoEscalatedAt:new Date()}});
+        const pendingSlot=(rosterBoard.assignedMusicians||[]).find(a=>a.roleSlotId===msg.roleSlotId&&a.status==='offered'&&String(a.musicianId)===String(msg.musicianId));
+        if(pendingSlot&&!msg.meta?.paDutyTransferOnly)await updateBoardRoleSlot(msg,{status:'unfilled'});
+      }
+      return await processBookingPaAllocation(rosterBoard._id,{dryRun});
+    }
     if (withinAllocationWeek(msg.meta?.MetaISODate)) {
       if (dryRun) return { route: "job_board", reason: "within_seven_days" };
       await postExhaustedRoleToDeputyBoard({ ...msg, meta: {
@@ -2651,9 +2697,8 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       } }, act);
       return false;
     }
-    const current=members.find(m=>msg.originalBandMemberId && String(m._id)===String(msg.originalBandMemberId))
-      || members.find(m=>normaliseAllocationRole(m.instrument||m.role).toLowerCase()===normaliseAllocationRole(role).toLowerCase());
-    const rosterPolicy=await getRosterPolicy(act._id);
+    const current=lineup.bandMembers.find(m=>msg.originalBandMemberId && String(m._id)===String(msg.originalBandMemberId))
+      || lineup.bandMembers.find(m=>normaliseAllocationRole(m.instrument||m.role).toLowerCase()===normaliseAllocationRole(role).toLowerCase());
     if(replacementGoesToJobBoard({policy:rosterPolicy,member:current,role})) {
       if(dryRun)return {route:'job_board',reason:'role_replacement_policy'};
       await postExhaustedRoleToDeputyBoard({...msg,meta:{...msg.meta,

@@ -11,6 +11,12 @@ const schema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    regionalOriginals: [{ instrument: String, region: String, primary: mongoose.Schema.Types.Mixed, fee: Number, additionalRoles: [mongoose.Schema.Types.Mixed] }],
+    paAllocation: {
+      enabled: Boolean, regions: [String], guitarRole: String, bassRole: String,
+      firstBassProvider: person, guitarProviders: [person], bassProviders: [person],
+      allowance: Number, note: String,
+    },
     exclusions: [{ person, withPeople: [person], reason: String }],
     vocalistLineupRules: [{ person, allowedVocalistCounts: [Number], reason: String }],
     replacementRouting: [{ original: person, rolePattern: String, route: {type: String, enum: ['job_board']}, reason: String }],

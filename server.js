@@ -1,3 +1,4 @@
+import {processPendingPaAllocations} from './services/paAllocationService.js';
 import {notifyDirectOfferManagers} from './services/directOfferManagerEmail.js';
 import {reconcileDirectOfferAllocations} from './services/directBookingOffers.js';
 import {processPendingBookingRoleUpgrades} from './services/bookingRoleUpgrade.js';
@@ -774,7 +775,7 @@ app.use("/api/deputy-jobs", deputyJobRouter);
 app.use("/api/email-preferences", musicianEmailPreferencesRoutes);
 app.use("/api/originals", originalsRoutes);
 // Deployment capability only; no roster or musician data is exposed here.
-app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true}));
+app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true}));
 app.use("/api/regular-deputies", regularDeputiesRoutes);
 app.use("/api/venues", venueRoutes);
 app.use("/api/locations", locationPageRoutes);
@@ -943,6 +944,11 @@ cron.schedule("* * * * *", async()=>{
  try { await processPendingBookingRoleUpgrades(); }
  catch(error){console.error('Booking role upgrade dispatch failed:',error.message);}
 },{timezone:"Europe/London",noOverlap:true});
+
+// Combined instrument/PA roles are secured before the remaining instrument.
+cron.schedule('* * * * *',async()=>{
+ try{await processPendingPaAllocations();}catch(error){console.error('PA allocation dispatch failed:',error.message);}
+},{timezone:'Europe/London',noOverlap:true});
 
 // Booking-role chase/escalation keeps its existing hourly schedule.
 cron.schedule("* * * * *", async () => {

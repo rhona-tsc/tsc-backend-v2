@@ -200,7 +200,7 @@ export function eligibleRosterDeputies({ member, ...context } = {}) {
     .map((p, i) => ({ p, i }))
     .filter(
       ({ p }) =>
-        rosterEligibility({ ...context, member, candidate: p }).eligible,
+        !sameRosterPerson(p, member) && rosterEligibility({ ...context, member, candidate: p }).eligible,
     )
     .sort(
       (a, b) =>

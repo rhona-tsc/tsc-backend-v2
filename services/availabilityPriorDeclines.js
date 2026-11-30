@@ -44,6 +44,8 @@ export function sameDeclinedLocation(earlier, current) {
 // rows must never become a musician's date-wide NO. A corrected YES on the same
 // request is no longer a decline; a YES for a different gig doesn't erase a NO.
 export function isExplicitAvailabilityDecline(row, person) {
+  // Declining an additional PA duty does not cancel an already accepted instrument role.
+  if(row.meta?.paDutyTransferOnly && row.reply==='no')return false;
   const legacyDate = new Date(row.date || NaN);
   const day = row.dateISO || row.meta?.MetaISODate ||
     (Number.isFinite(+legacyDate) ? legacyDate.toISOString().slice(0, 10) : '');

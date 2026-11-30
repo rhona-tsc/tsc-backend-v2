@@ -59,6 +59,7 @@ reconciledFromAllocationAt: { type: Date, default: null },
     // Metadata for matching / diagnostics
     meta: {
       allocationHoldReply: Boolean,
+      paDutyTransferOnly: Boolean,
       directOfferJobId: { type: mongoose.Schema.Types.ObjectId },
       actName: String,
       MetaActId: String,
