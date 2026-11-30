@@ -79,7 +79,7 @@ export async function runMasterSupplierPricingSync() {
     const source = await readMasterSheet();
     const acts = await Act.find({ status: { $in: publicActStatuses }, isTest: { $ne: true },
       'supplierPricing.sourceSpreadsheetId': MASTER_PRICING_ID, 'supplierPricing.sourceColumn': 'G' })
-      .select('_id tscName supplierPricing minDisplayPrice lineups.lineupId lineups._id').sort({ _id: 1 }).lean();
+      .select('_id tscName supplierPricing minDisplayPrice hiddenWebsiteLineupIds lineups.lineupId lineups._id lineups.websiteVisibility').sort({ _id: 1 }).lean();
     const plan = buildMasterPricingPlan({ ...source, acts });
     const run = { _id: runId, startedAt: now, readAt: new Date(source.readAt), mode: config.mode,
       sourceSpreadsheetId: MASTER_PRICING_ID, sourceSheetId: MASTER_PRICING_SHEET_ID,

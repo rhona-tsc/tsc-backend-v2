@@ -60,3 +60,13 @@ test('previously unavailable counties may gain a rate without deleting known rat
   assert.equal(p.changes[0].pricingFields.supplierPricing.lineups['reviewed-lineup'].counties.Devon, undefined);
   assert.equal(p.summary.changedRates, 1);
 });
+
+test('hidden historical lineups do not lower public minimum prices',async()=>{
+ const {minimumSupplierPrice,minimumCustomerPrice}=await import('../utils/supplierPricing.js');
+ const duo={lineupId:'duo',actSize:'Duo'},band={lineupId:'band',actSize:'4-Piece'};
+ const act={hiddenWebsiteLineupIds:['duo'],lineups:[duo,band],supplierPricing:{lineups:{duo:{counties:{London:500}},band:{counties:{London:1000}}}}};
+ assert.equal(minimumSupplierPrice(act),1000);assert.equal(minimumCustomerPrice(act),1280);
+ const enquiry={...act,hiddenWebsiteLineupIds:[],lineups:[{...duo,websiteVisibility:'enquiry'},band]};
+ assert.equal(minimumSupplierPrice(enquiry),1000);
+ assert.equal(minimumSupplierPrice({...act,hiddenWebsiteLineupIds:[]}),500);
+});

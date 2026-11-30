@@ -1,3 +1,4 @@
+import {websiteActView} from './websiteLineups.js';
 // Complete supplier fees from the master include travel. Never add member/travel fees again.
 export const countyKey = value => {
   const key = String(value || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
@@ -5,7 +6,7 @@ export const countyKey = value => {
 };
 
 export function minimumSupplierPrice(act) {
-  const prices = Object.values(act?.supplierPricing?.lineups || {}).flatMap(lineup => Object.values(lineup.counties || {}))
+  const prices = Object.values(websiteActView(act)?.supplierPricing?.lineups || {}).flatMap(lineup => Object.values(lineup.counties || {}))
     .filter(price => typeof price === 'number' && Number.isFinite(price) && price > 0);
   return prices.length ? Math.min(...prices) : null;
 }
@@ -21,7 +22,7 @@ export function lineupSaving(entry) {
 }
 
 export function minimumCustomerPrice(act) {
-  const prices = Object.values(act?.supplierPricing?.lineups || {}).flatMap(entry => {
+  const prices = Object.values(websiteActView(act)?.supplierPricing?.lineups || {}).flatMap(entry => {
     const saving = lineupSaving(entry);
     return Object.values(entry.counties || {}).filter(price => Number.isFinite(price) && price > 0)
       .map(price => Math.max(0, normalWebsitePrice(price) - saving));

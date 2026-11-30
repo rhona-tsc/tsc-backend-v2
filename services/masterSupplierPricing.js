@@ -71,8 +71,8 @@ export function buildMasterPricingPlan({ rows, acts, sheetTitle = 'County prices
     next.sourceAct = sourceAct;
     next.sourceSheetId = MASTER_PRICING_SHEET_ID;
     next.sourceSheet = sheetTitle;
-    next.minimumSupplierPrice = minimumSupplierPrice({ supplierPricing: next });
-    const minDisplayPrice = minimumCustomerPrice({ supplierPricing: next });
+    next.minimumSupplierPrice = minimumSupplierPrice({ ...act, supplierPricing: next });
+    const minDisplayPrice = minimumCustomerPrice({ ...act, supplierPricing: next });
     const metadataChanged = before.sourceAct !== sourceAct || before.sourceSheetId !== MASTER_PRICING_SHEET_ID || before.sourceSheet !== sheetTitle;
     if (actChangedRates || metadataChanged || act.minDisplayPrice !== minDisplayPrice || before.minimumSupplierPrice !== next.minimumSupplierPrice) {
       next.importedAt = readAt;
