@@ -109,3 +109,12 @@ test('an unanswered PA offer can advance after its request expires, without mark
  const h=[no('paolo'),no('chris'),no('ewan'),{...p('david'),enquiryId:'david-request',roleSlotId:'electric-guitar-1',duties:'Electric Guitar · PA Provision · Sound Engineering',reply:null,deliveryStatus:'sent',autoEscalatedAt:new Date()}];
  assert.equal(actions(b,h)[0].candidates[0].musicianId,'jules');
 });
+
+test('job-board acceptance cannot add PA duties that were not offered',async()=>{
+ const {validatePaOfferDuties}=await import('../utils/paAllocation.js');
+ const check={eligible:true,requiredDuties:['PA Provision','Sound Engineering']};
+ assert.equal(validatePaOfferDuties(check,{duties:'Electric Guitar'}).eligible,false);
+ assert.equal(validatePaOfferDuties(check,{duties:'Electric Guitar · PA Provision'}).eligible,false);
+ assert.equal(validatePaOfferDuties(check,{duties:'Electric Guitar · PA Provision · Sound Engineering'}).eligible,true);
+ assert.equal(validatePaOfferDuties({eligible:true},{duties:'Electric Guitar'}).eligible,true);
+});

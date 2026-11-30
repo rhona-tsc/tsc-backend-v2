@@ -69,3 +69,10 @@ export function paCandidateEligibility({candidate,member,roleSlotId,board,lineup
 
 export const paDutyOnlyDecline=(message,replyType)=>message?.meta?.paDutyTransferOnly===true&&replyType==='NO_LOC';
 export const assignmentAfterPaOffer=(previous,candidate,paDutyTransfer)=>paDutyTransfer&&previous?previous:candidate;
+
+// A job-board reply must not silently add responsibilities absent from the offer.
+export function validatePaOfferDuties(eligibility,message) {
+ if(!eligibility?.requiredDuties?.includes('PA Provision'))return eligibility;
+ const offered=(Array.isArray(message?.duties)?message.duties:String(message?.duties||'').split(' · ')).map(s=>String(s).trim().toLowerCase());
+ return paDuties.every(d=>offered.includes(d.toLowerCase()))?eligibility:{...eligibility,eligible:false,reason:'Send an offer explicitly including PA provision and sound engineering before confirming this combined role.'};
+}

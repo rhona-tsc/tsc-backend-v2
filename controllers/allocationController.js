@@ -1,5 +1,5 @@
 import {regionalLineup} from '../utils/regionalLineup.js';
-import {paAllocationState,paDuties,paDutyOnlyDecline,assignmentAfterPaOffer} from '../utils/paAllocation.js';
+import {paAllocationState,paDuties,paDutyOnlyDecline,assignmentAfterPaOffer,validatePaOfferDuties} from '../utils/paAllocation.js';
 import {paHistory,processBookingPaAllocation} from '../services/paAllocationService.js';
 import {claimDirectOffer, handleDirectOfferDecline} from '../services/directBookingOffers.js';
 import {replacementGoesToJobBoard} from '../utils/rosterEligibility.js';
@@ -2349,7 +2349,8 @@ export const twilioInboundBooking = async (req, res) => {
       const acceptanceContext = currentBoard ? await getActLineupContext(currentBoard) : {};
       const acceptanceMember = acceptanceContext.lineup?.bandMembers?.find(m=>String(m._id)===String(msg.originalBandMemberId));
       const acceptingProfile = msg.musicianId ? await Musician.findById(msg.musicianId).lean() : null;
-      const eligibility = acceptanceContext.act && acceptingProfile ? await bookingRosterEligibility({act:acceptanceContext.act,lineup:acceptanceContext.lineup,board:currentBoard,candidate:acceptingProfile,member:acceptanceMember,roleSlotId:msg.roleSlotId,address:msg.formattedAddress}) : {eligible:true};
+      let eligibility = acceptanceContext.act && acceptingProfile ? await bookingRosterEligibility({act:acceptanceContext.act,lineup:acceptanceContext.lineup,board:currentBoard,candidate:acceptingProfile,member:acceptanceMember,roleSlotId:msg.roleSlotId,address:msg.formattedAddress}) : {eligible:true};
+      eligibility=validatePaOfferDuties(eligibility,msg);
       if(!eligibility.eligible) {
         await EnquiryMessage.updateOne({_id:msg._id},{$set:{reply:'unavailable',repliedAt:new Date()}});
         if (!msg.meta?.directOfferJobId) {

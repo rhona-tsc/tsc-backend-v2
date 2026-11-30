@@ -1,3 +1,5 @@
+import {getRosterPolicy,bookingRosterEligibility} from './rosterEligibilityService.js';
+import {validatePaOfferDuties} from '../utils/paAllocation.js';
 import Job from '../models/deputyJobModel.js';
 import Board from '../models/bookingBoardItem.js';
 import Musician from '../models/musicianModel.js';
@@ -29,8 +31,17 @@ export async function reconcileDirectOfferAllocations() {
   const msg=await Message.findOne({'meta.directOfferJobId':job._id,musicianId:job.allocatedMusicianId});if(!msg)continue;
   const board=await Board.findById(msg.bookingBoardItemId);if(!board||activeAllocationHold(board,msg.roleSlotId))continue;
   const profile=await Musician.findById(msg.musicianId).lean();if(!profile)continue;
-  const {updateBoardRoleSlot,completeAcceptedAssignment}=await import('../controllers/allocationController.js');
-  const updated=await updateBoardRoleSlot(msg,{musicianId:profile._id,name:[profile.firstName,profile.lastName].filter(Boolean).join(' '),firstName:profile.firstName,lastName:profile.lastName,email:profile.email,phone:msg.phone,status:'confirmed',fee:Number(msg.fee),totalFee:Number(msg.fee),deputyJobId:job._id,offerRequestId:msg.enquiryId,acceptedAt:new Date(),respondedAt:new Date()});
+  const {updateBoardRoleSlot,completeAcceptedAssignment,getActLineupContext}=await import('../controllers/allocationController.js');
+  const policy=await getRosterPolicy(board.actId||board.actsSummary?.[0]?.actId);
+  let paChanges={};
+  if(policy?.paAllocation?.enabled){
+    const {act,lineup}=await getActLineupContext(board);
+    const member=lineup?.bandMembers?.find(m=>String(m._id)===String(msg.originalBandMemberId));
+    const check=validatePaOfferDuties(await bookingRosterEligibility({act,lineup,board,candidate:profile,member,roleSlotId:msg.roleSlotId}),msg);
+    if(!check.eligible)continue;
+    if(check.requiredDuties)paChanges={duties:check.requiredDuties};
+  }
+  const updated=await updateBoardRoleSlot(msg,{musicianId:profile._id,name:[profile.firstName,profile.lastName].filter(Boolean).join(' '),firstName:profile.firstName,lastName:profile.lastName,email:profile.email,phone:msg.phone,status:'confirmed',...paChanges,fee:Number(msg.fee),totalFee:Number(msg.fee),deputyJobId:job._id,offerRequestId:msg.enquiryId,acceptedAt:new Date(),respondedAt:new Date()});
   await Message.updateOne({_id:msg._id},{$set:{reply:'yes',repliedAt:new Date(),status:'read'}});
   await completeAcceptedAssignment({board:updated,assignment:updated.assignedMusicians.find(a=>a.roleSlotId===msg.roleSlotId),musician:profile});
  }
