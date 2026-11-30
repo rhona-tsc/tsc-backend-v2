@@ -12,7 +12,8 @@ export const originalTakeKindsValid = (takes, assets, { listeningMixRequired = t
     if (take.effects !== undefined && !['with_effects', 'without_effects', 'not_specified'].includes(take.effects)) return false;
     if (take.stemAssetIds !== undefined && !Array.isArray(take.stemAssetIds)) return false;
     const stems = originalTakeStems(take).map(String);
-    const mixValid = take.mixdownAssetId ? kinds.get(String(take.mixdownAssetId)) === 'take_mixdown' : !listeningMixRequired && stems.length === 1 && !take.groupedContribution;
+    const mixId = String(take.mixdownAssetId || '');
+    const mixValid = mixId ? (kinds.get(mixId) === 'take_mixdown' || (take.groupedContribution === true && kinds.get(mixId) === 'take_stem')) && !allStems.map(String).includes(mixId) : !listeningMixRequired && stems.length === 1 && !take.groupedContribution;
     return stems.length >= 1 && stems.length + (take.wetStemAssetId ? 1 : 0) <= 24 && new Set(stems).size === stems.length && stems.includes(String(take.stemAssetId)) && stems.every(id => kinds.get(id) === 'take_stem') && mixValid && (!take.wetStemAssetId || (!stems.includes(String(take.wetStemAssetId)) && kinds.get(String(take.wetStemAssetId)) === 'take_stem'));
   });
 };

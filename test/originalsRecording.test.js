@@ -24,6 +24,8 @@ test('recording context uses a grouped listening mix once, preserves ranges and 
   assert.deepEqual(context.tracks.map(track => String(track._id)), ['drum-mix']);
   assert.equal(context.tracks[0].contributionMix, true);
   assert.deepEqual(context.tracks[0].playbackRanges, [{ startSeconds: 1, endSeconds: 3 }]);
+  s.data.assets.find(asset => asset._id === 'drum-mix').kind = 'take_stem';
+  assert.deepEqual((await loadOriginalRecordingContext({ projectId })).tracks.map(track => String(track._id)), ['drum-mix']);
   submission.takes[0].groupedContribution = false;
   assert.deepEqual((await loadOriginalRecordingContext({ projectId })).tracks.map(track => String(track._id)), [approvedId, 'wet'].sort());
 });

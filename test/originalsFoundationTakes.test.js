@@ -29,6 +29,16 @@ test('24 microphone tracks persist as one grouped contribution with a separate l
   assert.equal(originalTakeKindsValid([take, { stemAssetId: ids[0] }], uploads, { listeningMixRequired: false }), false);
 });
 const response = () => ({ code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
+
+test('a grouped revision can reuse an already uploaded bounce but cannot double-count it as a mic track', async t => {
+  const state = setup(t, 'instrument');
+  const take = { groupedContribution: true, stemAssetId: stems[0], stemAssetIds: stems.slice(0, 2), mixdownAssetId: stems[2] };
+  const res = await submit([take]); assert.equal(res.code, 201); assert.equal(String(state.saved.takes[0].mixdownAssetId), stems[2]);
+  assert.equal(state.saved.takes[0].stemAssetIds.length, 2);
+  state.saved = null;
+  assert.equal((await submit([{ ...take, stemAssetIds: stems }])).code, 400); assert.equal(state.saved, null);
+  assert.equal((await submit([{ ...take, groupedContribution: false }])).code, 400);
+});
 function setup(t, type = 'foundation', uploads = stems.map(_id => ({ _id, kind: 'take_stem' }))) {
   const state = { saved: null, reservationSaved: 0, assetQueries: [] };
   t.mock.method(Round, 'findById', () => ({ lean: async () => ({ _id: roundId, projectId, type, state: 'open', sequence: 0 }) }));

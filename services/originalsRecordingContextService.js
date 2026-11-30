@@ -19,7 +19,7 @@ export function originalRecordingContext({ project, submissions = [], assets = [
       const ranges = submission.selectionMode === 'selected_ranges' ? (submission.selectedRanges || []).filter(range => id(range.takeId) === id(take._id) && Number.isFinite(range.startSeconds) && Number.isFinite(range.endSeconds) && range.startSeconds >= 0 && range.endSeconds > range.startSeconds).map(({ startSeconds, endSeconds }) => ({ startSeconds, endSeconds })) : [];
       if (!whole && !ranges.length) continue;
       const mix = take.groupedContribution && available.get(id(take.mixdownAssetId));
-      if (mix?.kind === 'take_mixdown') {
+      if (mix && ['take_mixdown', 'take_stem'].includes(mix.kind)) {
         replacedRoles.add(roleKey(submission.roleName));
         const previous = layers.get(id(mix._id));
         if (!previous || previous.playbackRanges) layers.set(id(mix._id), { ...mix, contributionMix: true, label: `${submission.roleName} — listening mix`, ...(!whole ? { playbackRanges: [...(previous?.playbackRanges || []), ...ranges] } : {}) });
