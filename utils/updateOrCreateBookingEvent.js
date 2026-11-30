@@ -9,6 +9,7 @@ import { bandSheetTokenPersistenceUpdate } from "./bandSheetTokenRegistry.js";
 import { resolveBookedActName } from "./bookingDisplayName.js";
 import { calendarMusicianProfiles, calendarMusicianProfileUrl, calendarMusicianDisplayName } from './calendarMusicianProfiles.js';
 import {upsertSharedBookingCalendar} from './sharedBookingCalendar.js';
+import {syncBookingCalendarMirrors} from './bookingCalendarMirrors.js';
 
 const clean = (value = "") => String(value || "").trim();
 
@@ -226,6 +227,9 @@ export async function updateOrCreateBookingEvent({ booking, assignedMusicians = 
   // Callers may immediately add a recipient; give them the resolved calendar.
   booking.calendarId = resolved.calendarId;
   booking.calendarEventId = resolved.eventId;
+  // Older shared-diary copies are explicit links, so lineup updates reach
+  // those invitations too without creating events or changing their timings.
+  await syncBookingCalendarMirrors({cal,booking,calendarId:resolved.calendarId,eventId:resolved.eventId,payload:eventPayload,assignments});
   await syncAdditionalBookingSessions({cal,calendarId:resolved.calendarId,booking,assignments});
   return resolved.eventId;
 }
