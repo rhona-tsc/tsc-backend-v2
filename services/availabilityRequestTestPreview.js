@@ -27,7 +27,8 @@ export async function interceptAvailabilityTest(body = {}, { loadAct, now = new 
   if (!clean(body.enquiryId) || !clean(body.lineupId) || !/^[a-f\d]{24}$/i.test(clean(body.actId))) return blocked('A saved enquiry and one exact selected band lineup are required.');
   const act = await loadAct(body.actId);
   if (!act || act.isTest || !['approved', 'live', 'approved_changes_pending', 'live_changes_pending'].includes(act.status)) return blocked('The selected band needs staff review.');
-  const lineup = act.lineups?.find(item => String(item.lineupId || item._id || '') === body.lineupId);
+  const lineup = act.lineups?.find(item => [item._id, item.lineupId]
+    .some(id => id != null && String(id) === clean(body.lineupId)));
   if (!lineup) return blocked('The selected lineup is no longer in the catalogue. Confirm the lineup again.');
   const instruments = (lineup.bandMembers || []).map(member => clean(member.instrument)).filter(role => role && !/^manager$/i.test(role));
   if (!instruments.length) return blocked('The selected lineup needs staff review.');

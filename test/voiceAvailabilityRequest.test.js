@@ -42,6 +42,26 @@ test('dry run requires exact lineup, future valid date, real location and confir
   assert.doesNotMatch(JSON.stringify(resultPrivate), /PRIVATE|999|clientPhone/);
 });
 
+test('website dry runs accept the saved lineup document ID as well as its public ID without sending', async () => {
+  const documentId = '333333333333333333333333';
+  const dualIdAct = { ...act, lineups: [{ ...act.lineups[0], _id: documentId }] };
+  for (const lineupId of [documentId, 'trio']) {
+    const result = await interceptAvailabilityTest({ ...payload, source: 'website_tracking_test', lineupId }, {
+      loadAct: async () => dualIdAct, now,
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.testMode, true);
+    assert.equal(result.sent, 0);
+    assert.equal(result.availabilityChecked, false);
+    assert.equal(result.request.lineupId, lineupId);
+  }
+  const missing = await interceptAvailabilityTest({ ...payload, lineupId: '444444444444444444444444' }, {
+    loadAct: async () => dualIdAct, now,
+  });
+  assert.equal(missing.success, false);
+  assert.equal(missing.sent, 0);
+});
+
 test('only chosen bands are prepared; repeated requests have stable identity and no delivery queue', async () => {
   const rows = new Map(); const calls = [];
   const handler = createEnquiryToolHandler({ lookupBands: lookup, saveBoardRecord: async row => rows.set(row.websiteKey, row), now: () => now,
