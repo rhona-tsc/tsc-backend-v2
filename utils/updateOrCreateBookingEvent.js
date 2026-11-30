@@ -219,7 +219,12 @@ export async function updateOrCreateBookingEvent({ booking, assignedMusicians = 
   };
 
   const assignments = assignedMusicians.length ? assignedMusicians : calendarBooking.assignedMusicians || [];
-  const resolved = await upsertSharedBookingCalendar({cal,booking,ref,payload:eventPayload,assignments});
+  const resolved = await upsertSharedBookingCalendar({cal,booking,ref,payload:eventPayload,assignments,
+    readStoredIdentity: () => Booking.collection.findOne(
+      booking._id ? {_id:booking._id} : {bookingId:ref},
+      {projection:{calendarId:1,calendarEventId:1,calendarMirrors:1}},
+    ),
+  });
   await Booking.collection.updateOne(
     booking._id ? {_id:booking._id} : {bookingId:ref},
     {$set:{calendarEventId:resolved.eventId,calendarId:resolved.calendarId}},

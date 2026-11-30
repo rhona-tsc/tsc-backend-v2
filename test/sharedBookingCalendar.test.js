@@ -73,3 +73,24 @@ test('calendar permission/API failures never trigger a fallback duplicate',async
   await assert.rejects(upsert({...f,booking:{_id:'booking',bookingId:'REF',calendarId:'gigs',calendarEventId:'existing'},ref:'REF',payload}));
   assert.equal(f.writes.length,0);
 });
+test('a stale acceptance loaded before consolidation uses the saved surviving invite',async()=>{
+  const gigs=bookingCalendarId();
+  const f=fixture(['primary',gigs].map((calendarId,index)=>({calendarId,id:index?'survivor':'retired',...payload})));
+  const booking={_id:'booking',calendarId:'primary',calendarEventId:'retired',calendarMirrors:[{calendarId:gigs,eventId:'survivor'}]};
+  const result=await upsert({...f,booking,ref:'REF',payload,assignments:confirmed,
+    readStoredIdentity:async()=>({calendarId:gigs,calendarEventId:'survivor',calendarMirrors:[]})});
+  assert.equal(result.eventId,'survivor');assert.equal(result.calendarId,gigs);
+  assert.equal(booking.calendarEventId,'survivor');assert.deepEqual(booking.calendarMirrors,[]);
+  assert.ok(f.writes.every(write=>write.eventId==='survivor'));assert.equal(f.writes.filter(write=>write.kind==='insert').length,0);
+});
+test('missing legacy IDs search the shared diary before creating anything',async()=>{
+  const gigs=bookingCalendarId(),f=fixture([{calendarId:gigs,id:'survivor',...payload}]);
+  const result=await upsert({...f,booking:{_id:'booking',calendarId:'primary',calendarEventId:'retired'},ref:'REF',payload});
+  assert.equal(result.eventId,'survivor');assert.equal(f.data.size,1);assert.equal(f.writes.filter(write=>write.kind==='insert').length,0);
+});
+test('a deleted saved invitation cannot silently create another invitation',async()=>{
+  const f=fixture();
+  await assert.rejects(upsert({...f,booking:{_id:'booking',calendarId:'primary',calendarEventId:'deleted'},ref:'REF',payload}),
+    {code:'BOOKING_CALENDAR_REVIEW_REQUIRED'});
+  assert.equal(f.writes.length,0);
+});

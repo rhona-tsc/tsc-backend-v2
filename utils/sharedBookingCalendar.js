@@ -13,10 +13,18 @@ const review = message => Object.assign(new Error(message),{code:'BOOKING_CALEND
 
 // All confirmed-booking paths use the same identity. A saved legacy invite is
 // reused, and concurrent/new retries share one Google event ID per booking.
-export async function upsertSharedBookingCalendar({cal,booking,ref,payload,assignments=[]}) {
+export async function upsertSharedBookingCalendar({cal,booking,ref,payload,assignments=[],readStoredIdentity}) {
   if (!clean(ref)) throw review('A booking reference is required before creating its diary invite.');
+  // A request may have loaded the booking before an administrator consolidated
+  // its diary copies. Always use the current saved identity, not the stale copy.
+  const stored = readStoredIdentity ? await readStoredIdentity() : null;
+  if (stored) {
+    booking.calendarId = clean(stored.calendarId);
+    booking.calendarEventId = clean(stored.calendarEventId);
+    booking.calendarMirrors = stored.calendarMirrors || [];
+  }
   const preferred = clean(booking.calendarId) || bookingCalendarId();
-  const calendars = [...new Set([preferred,...(!clean(booking.calendarId)?['primary']:[])])];
+  const calendars = [...new Set([preferred,bookingCalendarId(),'primary'])];
   const matches = event => !event?.status || event.status !== 'cancelled';
   const belongs = event => matches(event) && (!extractBookingRefFromCalendarEvent(event) ||
     extractBookingRefFromCalendarEvent(event) === ref ||
@@ -55,6 +63,8 @@ export async function upsertSharedBookingCalendar({cal,booking,ref,payload,assig
   const stableId=stableBookingEventId(booking);
   const stable=await read(preferred,stableId);
   if(stable){if(!belongs(stable))throw review('The saved diary identity needs review before this booking can be invited.');return patch(preferred,stable);}
+  if (clean(booking.calendarEventId))
+    throw review('The saved diary invitation is missing or cancelled. Review it before creating a replacement.');
 
   // Imported diary entries may predate booking-reference metadata. Reuse only
   // an unambiguous exact client/event and venue match; hold uncertain matches.
