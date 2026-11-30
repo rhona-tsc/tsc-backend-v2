@@ -1,3 +1,5 @@
+import {runBookingCalendarSync} from '../services/bookingCalendarSync.js';
+import {confirmedBookingAvailabilityWrite} from '../services/manualBookingConfirmation.js';
 import BookingAllocationBoard from '../models/bookingBoardItem.js';
 import {activeAllocationHold as bookingRoleHold,vocalistAllocationBlocked} from '../utils/bookingAllocationPolicy.js';
 const deputyRoleOnHold=async job=>{if(!job?.automation?.bookingBoardItemId)return false;const board=await BookingAllocationBoard.findById(job.automation.bookingBoardItemId).lean();return Boolean(board&&(bookingRoleHold(board,job.automation.roleSlotId)||vocalistAllocationBlocked(board,job.instrument||job.requiredInstruments?.[0]||job.title)));};
@@ -23,7 +25,6 @@ import deputyPresentationModel from "../models/deputyPresentationModel.js";
 import bookingBoardItemModel from "../models/bookingBoardItem.js";
 import AvailabilityModel from "../models/availabilityModel.js";
 import crypto from "crypto";
-import { ensureBookingEvent, addAttendeeToEvent } from "./googleController.js";
 import { promptForProfileAfterAcceptance } from "../services/onboardingAcceptancePrompt.js";
 
 const DEPUTY_JOB_BCC_EMAIL =
@@ -2372,61 +2373,15 @@ const syncBookedDeputyToBookingBoard = async (job, musician) => {
     ),
   };
 
-  if (board.actId && board.eventDateISO && email) {
-    try {
-      const event = await ensureBookingEvent({
-        bookingRef: board.bookingRef,
-        assignedMusicians: board.assignedMusicians,
-      });
-      const eventId = event?.event?.id;
-      if (eventId) {
-        await addAttendeeToEvent({ eventId, email, calendarId: event.calendarId });
-        const phone = musician?.phone || musician?.phoneNumber || "";
-        if (phone) {
-          await AvailabilityModel.findOneAndUpdate(
-            { requestKey: `deputy-job-${job._id}`, musicianId: musician._id },
-            {
-              $set: {
-                actId: board.actId,
-                musicianId: musician._id,
-                musicianName: name,
-                phone,
-                duties: role,
-                fee: String(assignment.totalFee || ""),
-                formattedDate: board.eventDateISO,
-                formattedAddress: board.address || board.venue || "",
-                dateISO: board.eventDateISO,
-                bookingId: board.bookingRef || String(board._id),
-                reply: "yes",
-                status: "accepted",
-                calendarEventId: eventId,
-                calendarInviteEmail: email,
-                calendarInviteSentAt: new Date(),
-                calendarStatus: "needsAction",
-                confirmedBooking: true,
-              },
-              $setOnInsert: { requestKey: `deputy-job-${job._id}` },
-            },
-            { upsert: true, new: true },
-          );
-        }
-        board.assignedMusicians = board.assignedMusicians.map((entry) =>
-          String(entry?.roleSlotId || "") === roleSlotId
-            ? {
-                ...(entry.toObject?.() || entry),
-                calendarInviteSentAt: new Date(),
-              }
-            : entry,
-        );
-      }
-    } catch (error) {
-      console.error(
-        "Failed to add booked deputy to calendar event:",
-        error?.message || error,
-      );
-    }
-  }
+  // Save both the confirmation and its retry request BEFORE contacting Google.
   await board.save();
+  const availability = confirmedBookingAvailabilityWrite({board, candidate: assignment,
+    contact: {email, phone: assignment.phone}, eventId: null, email});
+  Object.assign(availability.update.$setOnInsert, {actId: board.actId, lineupId: board.lineupId || null,
+    fee: String(assignment.totalFee || ''), requestKey: `deputy-job-${job._id}`});
+  await AvailabilityModel.findOneAndUpdate(availability.filter, availability.update, {upsert: true, new: true});
+  await runBookingCalendarSync({boardId: board._id, limit: 1}).catch(error =>
+    console.warn('Booked deputy diary update remains queued:', board.bookingRef, error.message));
   return board;
 };
 

@@ -14,7 +14,7 @@ export function confirmedBookingAvailabilityWrite({board, candidate, contact, ev
         repliedAt: candidate.respondedAt, updatedAt: now, bookingId,
         calendarEventId: eventId || null, calendarInviteEmail: email || contact.email || '',
         calendarInviteSentAt: eventId && (email || contact.email) ? now : null,
-        calendarStatus: 'accepted',
+        calendarStatus: 'needsAction',
       },
       $setOnInsert: {
         // Scope manual records by booking AND person, even when neither has a

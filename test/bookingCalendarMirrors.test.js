@@ -14,7 +14,7 @@ test('adds confirmed musicians, removes withdrawn guests, preserves real RSVPs a
 });
 test('updates only the explicitly linked matching booking; preserves times and notifies attendees',async()=>{
   const writes=[];const mirrors=[{calendarId:'gigs',eventId:'shared'},{calendarId:'primary',eventId:'main'},
-    {calendarId:'gigs',eventId:'other-booking'},{calendarId:'gigs',eventId:'shared'}];
+    {calendarId:'gigs',eventId:'shared'}];
   const cal={events:{get:async({eventId})=>({data:{description:`Booking Reference: ${eventId==='shared'?'REF':'OTHER'}`,
     start:{dateTime:'2026-12-31T17:00:00Z'},attendees:[{email:'rowan@gmail.com',responseStatus:'accepted'}]}}),
     patch:async args=>writes.push(args)}};
@@ -23,10 +23,10 @@ test('updates only the explicitly linked matching booking; preserves times and n
   assert.equal(writes.length,1);assert.equal(writes[0].eventId,'shared');assert.equal(writes[0].sendUpdates,'all');
   assert.equal(writes[0].requestBody.start,undefined);assert.equal(writes[0].requestBody.attendees.length,2);
 });
-test('unchanged copies and deleted events do not create or resend invitations',async()=>{
+test('unchanged copies do not resend invitations; missing links require review',async()=>{
   const payload={summary:'Wedding',description:'Booking Reference: REF',location:'Venue'};
   const cal={events:{get:async({eventId})=>{if(eventId==='gone')throw {code:404};return {data:{...payload,attendees:[]}};},
     patch:async()=>{throw Error('unexpected resend');}}};
-  await syncBookingCalendarMirrors({cal,booking:{bookingId:'REF',calendarMirrors:[{calendarId:'gigs',eventId:'shared'},
-    {calendarId:'gigs',eventId:'gone'}]},calendarId:'primary',eventId:'main',payload});
+  await assert.rejects(syncBookingCalendarMirrors({cal,booking:{bookingId:'REF',calendarMirrors:[{calendarId:'gigs',eventId:'shared'},
+    {calendarId:'gigs',eventId:'gone'}]},calendarId:'primary',eventId:'main',payload}), {code:'BOOKING_CALENDAR_REVIEW_REQUIRED'});
 });

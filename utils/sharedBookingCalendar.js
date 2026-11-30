@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {extractBookingRefFromCalendarEvent} from './calendarBookingIdentity.js';
 import {bookingCalendarAttendees} from './bookingCalendarMirrors.js';
+import {DateTime} from 'luxon';
 
 const clean = value => String(value || '').trim();
 const normal = value => clean(value).toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -26,6 +27,13 @@ export async function upsertSharedBookingCalendar({cal,booking,ref,payload,assig
   };
   const patch = async (calendarId,event) => {
     const requestBody={...payload,attendees:bookingCalendarAttendees(event.attendees,assignments)};
+    const guests = rows => JSON.stringify((rows || []).map(row => [clean(row.email).toLowerCase().replace(/@googlemail\.com$/, '@gmail.com'), row.responseStatus || 'needsAction']).sort());
+    const time = value => value?.dateTime ? DateTime.fromISO(value.dateTime, {zone: value.timeZone || 'Europe/London'}).toMillis() : value?.date;
+    const sameProperties = Object.entries(payload.extendedProperties?.private || {}).every(([key, value]) => event.extendedProperties?.private?.[key] === value);
+    if (event.summary === payload.summary && event.description === payload.description && event.location === payload.location &&
+      time(event.start) === time(payload.start) && time(event.end) === time(payload.end) &&
+      guests(event.attendees) === guests(requestBody.attendees) && sameProperties)
+      return {calendarId,eventId:event.id,event,created:false,unchanged:true};
     const updated=await cal.events.patch({calendarId,eventId:event.id,requestBody,sendUpdates:'all'});
     return {calendarId,eventId:event.id,event:updated.data,created:false};
   };

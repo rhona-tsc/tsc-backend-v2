@@ -8,6 +8,7 @@ import { completeDeputyAdvertForAssignment } from '../services/deputyOutcomeEmai
 import {activeAllocationHold,withinAllocationWeek,vocalistAllocationBlocked,bookingRolePlan} from '../utils/bookingAllocationPolicy.js';
 import {normaliseAllocationRole} from '../utils/allocationRoles.js';
 import {confirmedBookingAvailabilityWrite, syncConfirmedBookingAssignments} from '../services/manualBookingConfirmation.js';
+import {runBookingCalendarSync} from '../services/bookingCalendarSync.js';
 import {actRoleDeputies} from '../utils/actRoleDeputies.js';
 import {rosterEligibilityForBooking,eligibleDeputiesForBooking,selectRosterMemberForBooking} from '../utils/bookingRosterPools.js';
 import {findPriorAvailabilityDecline} from '../services/availabilityPriorDeclines.js';
@@ -357,11 +358,8 @@ export const completeAcceptedAssignment = async ({
 
   try {
     if (booking) {
-      eventId = await updateOrCreateBookingEvent({
-        booking,
-        assignedMusicians: board?.assignedMusicians || [],
-      });
-      if (eventId && email) await addAttendeeToEvent({ eventId, email, calendarId: booking.calendarId || "primary" });
+      const sync = await runBookingCalendarSync({boardId: board._id, limit: 1});
+      eventId = sync.results?.find(result => result.state === 'synced')?.eventId || '';
       try {
         await sendCompletedEventSheetToAcceptedMusician({
           booking,
@@ -2403,50 +2401,30 @@ export const twilioInboundBooking = async (req, res) => {
   if (replyType === "YES") {
   console.log("🟢 YES — musician accepts the gig");
 
-  // 👍 Ensure shared event exists
-const booking = msg?.bookingRef
-  ? await Booking.findOne({
-      $or: [{ bookingId: msg.bookingRef }, { bookingRef: msg.bookingRef }]
-    }).lean()
-  : null;
-  const eventId =
-    msg?.calendar?.eventId ||
-    booking?.calendarEventId ||
-    (booking ? await updateOrCreateBookingEvent({ booking }) : null);
+  // Persist acceptance before any Google call. The allocation write also
+  // records its durable diary-sync request; an outage cannot lose the booking.
+  const acceptingMusician = msg.musicianId
+    ? await Musician.findById(msg.musicianId).lean()
+    : null;
+  const acceptingContact = candidateContact(acceptingMusician || {});
+  const email = acceptingContact.email || msg.calendar?.attendeeEmail || '';
+  const eventId = null; // stamped only after the queued calendar write succeeds
 
-  // ✔ determine their email
-  const phoneVariants = normalizeFrom(fromRaw);
-  let email = msg.calendar?.attendeeEmail || null;
-
-  if (!email) {
-    const act = await Act.findById(msg.actId).lean();
-    const lineup =
-      (act.lineups || []).find(x => String(x._id) === String(msg.lineupId))
-      || act.lineups[0];
-
-    const members = lineup.bandMembers || [];
-    const match = members.find(m =>
-      normalizeFrom(m.phoneNumber || m.phone)
-        .some(p => phoneVariants.includes(p))
-    );
-
-    email = match?.email || null;
-  }
-
-  // ✔ Add attendee to the shared event
-  if (eventId && email) {
-    await addAttendeeToEvent({ eventId, email });
-
-    await EnquiryMessage.updateOne(
-      { _id: msg._id },
-      {
-        $set: {
-          "calendar.attendeeEmail": email,
-          "calendar.eventId": eventId,
-        }
-      }
-    );
-  }
+  const updatedBoard = await updateBoardRoleSlot(msg, {
+    musicianId: msg.musicianId,
+    name: musicianDisplayName(acceptingMusician || {}),
+    firstName: acceptingMusician?.firstName || acceptingMusician?.basicInfo?.firstName || "",
+    lastName: acceptingMusician?.lastName || acceptingMusician?.basicInfo?.lastName || "",
+    email: email || acceptingContact.email,
+    phone: msg.phone || acceptingContact.phone,
+    offerRequestId: msg.enquiryId,
+    ...(msg.meta?.directOfferJobId ? {fee:Number(msg.fee),totalFee:Number(msg.fee),deputyJobId:msg.meta.directOfferJobId} : {}),
+    ...(msg.meta?.paDutyTransferOnly ? {fee:Number(msg.fee),totalFee:Number(msg.fee),duties:paDuties} : {}),
+    status: "confirmed",
+    respondedAt: new Date(),
+    acceptedAt: new Date(),
+    calendarInviteSentAt: eventId && email ? new Date() : null,
+  });
 
   // Mark musician YES
   await AvailabilityModel.findOneAndUpdate(
@@ -2477,26 +2455,6 @@ const booking = msg?.bookingRef
     },
     { upsert: true, new: true }
   );
-
-  const acceptingMusician = msg.musicianId
-    ? await Musician.findById(msg.musicianId).lean()
-    : null;
-  const acceptingContact = candidateContact(acceptingMusician || {});
-  const updatedBoard = await updateBoardRoleSlot(msg, {
-    musicianId: msg.musicianId,
-    name: musicianDisplayName(acceptingMusician || {}),
-    firstName: acceptingMusician?.firstName || acceptingMusician?.basicInfo?.firstName || "",
-    lastName: acceptingMusician?.lastName || acceptingMusician?.basicInfo?.lastName || "",
-    email: email || acceptingContact.email,
-    phone: msg.phone || acceptingContact.phone,
-    offerRequestId: msg.enquiryId,
-    ...(msg.meta?.directOfferJobId ? {fee:Number(msg.fee),totalFee:Number(msg.fee),deputyJobId:msg.meta.directOfferJobId} : {}),
-    ...(msg.meta?.paDutyTransferOnly ? {fee:Number(msg.fee),totalFee:Number(msg.fee),duties:paDuties} : {}),
-    status: "confirmed",
-    respondedAt: new Date(),
-    acceptedAt: new Date(),
-    calendarInviteSentAt: eventId && email ? new Date() : null,
-  });
 
   await closeCompetingRoleOffers(msg);
 

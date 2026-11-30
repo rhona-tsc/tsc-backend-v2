@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import {installBookingCalendarSyncHooks} from '../services/bookingCalendarSyncState.js';
 
 const EmailSchema = new mongoose.Schema(
   {
@@ -396,6 +397,7 @@ const BookingBoardItemSchema = new mongoose.Schema(
     manualAdjustmentAmount: { type: Number, default: 0 },
     mainInvoiceIncludesExtras: { type: Boolean, default: false },
     allocation: AllocationSchema,
+    calendarSync: {type: mongoose.Schema.Types.Mixed, default: undefined},
     allocationPoolOverrides: [{
       _id: false, roleSlotId: {type:String,required:true},
       regions: [{type:String,enum:['south','north','scotland']}],
@@ -468,6 +470,8 @@ const BookingBoardItemSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+installBookingCalendarSyncHooks(BookingBoardItemSchema);
+BookingBoardItemSchema.index({'calendarSync.state': 1, 'calendarSync.nextAttemptAt': 1});
 BookingBoardItemSchema.index({ "assignedMusicians.musicianId": 1, eventDateISO: 1 });
 BookingBoardItemSchema.index({ "assignedMusicians.email": 1, eventDateISO: 1 });
 BookingBoardItemSchema.index({ "bookingMusicians.musicianId": 1, eventDateISO: 1 });

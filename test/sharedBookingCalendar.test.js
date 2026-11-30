@@ -22,6 +22,15 @@ test('new bookings default to TSC Gigs and retries do not create a second invite
   const second=await upsert({...f,booking,ref:'REF',payload,assignments:confirmed});
   assert.equal(first.calendarId,bookingCalendarId());assert.equal(first.eventId,second.eventId);
   assert.equal(f.data.size,1);assert.deepEqual(first.event.attendees,[{email:'josh@example.test'}]);
+  assert.equal(second.unchanged,true);assert.equal(f.writes.length,1);
+});
+test('an unchanged British Summer Time invitation does not resend on a retry',async()=>{
+  const summer={...payload,start:{dateTime:'2027-06-01T17:00:00',timeZone:'Europe/London'},end:{dateTime:'2027-06-01T23:00:00',timeZone:'Europe/London'}};
+  const f=fixture([{id:'existing',calendarId:'gigs',...summer,
+    start:{dateTime:'2027-06-01T17:00:00+01:00',timeZone:'Europe/London'},
+    end:{dateTime:'2027-06-01T23:00:00+01:00',timeZone:'Europe/London'}}]);
+  const result=await upsert({...f,booking:{_id:'booking',calendarId:'gigs',calendarEventId:'existing'},ref:'REF',payload:summer});
+  assert.equal(result.unchanged,true);assert.equal(f.writes.length,0);
 });
 test('concurrent creation uses one stable Google event ID and recovers the insert conflict',async()=>{
   const f=fixture(),booking={_id:'same-booking',bookingId:'REF',calendarId:'gigs'};

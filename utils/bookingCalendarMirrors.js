@@ -32,8 +32,12 @@ export async function syncBookingCalendarMirrors({cal, booking, calendarId, even
     seen.add(key);
     let existing;
     try { existing = (await cal.events.get({calendarId:targetCalendar,eventId:targetEvent})).data; }
-    catch (error) { if ([404,410].includes(Number(error.code || error.status))) continue; throw error; }
-    if (!ref || existing.status === 'cancelled' || extractBookingRefFromCalendarEvent(existing) !== ref) continue;
+    catch (error) {
+      if ([404,410].includes(Number(error.code || error.status))) throw Object.assign(new Error('A linked diary copy is missing and needs review.'), {code:'BOOKING_CALENDAR_REVIEW_REQUIRED'});
+      throw error;
+    }
+    if (!ref || existing.status === 'cancelled' || extractBookingRefFromCalendarEvent(existing) !== ref)
+      throw Object.assign(new Error('A linked diary copy does not match this active booking; no changes were made to that copy.'), {code:'BOOKING_CALENDAR_REVIEW_REQUIRED'});
     const requestBody = {summary:payload.summary,description:payload.description,location:payload.location,
       attendees:bookingCalendarAttendees(existing.attendees,assignments)};
     const guestState = guests => JSON.stringify((guests || []).map(guest=>[emailKey(guest.email),guest.responseStatus || 'needsAction']).sort());
