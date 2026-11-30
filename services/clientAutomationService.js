@@ -1274,7 +1274,8 @@ export const runClientAutomations = async ({
     });
 
     const addOnSchedule = automation21Schedule(schedulingRow, todayISO);
-    if (addOnSchedule.eligible) {
+    const skipPastAddOn = row.importMetadata?.skipPastClientAutomations === true && addOnSchedule.reason === 'catch_up';
+    if (addOnSchedule.eligible && !skipPastAddOn) {
       try {
         const enrichedRow = await loadActProfile(row);
         const options = actAddOnOptions(enrichedRow);

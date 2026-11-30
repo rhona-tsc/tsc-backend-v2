@@ -73,3 +73,13 @@ test('reviews-only sends the three reviews once and never calls non-review workf
   await runClientAutomations({...options,now:new Date('2026-12-01T09:00:00Z')});
   assert.equal(sent.length,0);delete row.review;
 });
+
+
+test('activating an imported booking skips its old add-on catch-up', async () => {
+  process.env.CLIENT_AUTOMATIONS_ENABLED='true';process.env.CLIENT_AUTOMATIONS_NOT_BEFORE='';
+  process.env.CLIENT_AUTOMATION_EMAIL_ALLOWLIST='client@example.com';process.env.CLIENT_AUTOMATION_BOOKING_REF_ALLOWLIST='SYNTHETIC-REVIEW';
+  const imported={...row,eventDateISO:'2027-04-03',invoiceDueDateISO:'2027-03-25',songSuggestionsDueDateISO:'2027-03-03',introEmailSentAt:'2025-12-16',importMetadata:{clientAutomationMode:'all',skipPastClientAutomations:true}};
+  const sent=[];
+  const result=await runClientAutomations({now:new Date('2026-11-30T09:00:00Z'),bookingModel:{find:()=>({lean:async()=>[imported]})},automationConfigModel:{findOne:()=>({lean:async()=>({rules})})},deliveryModel:{find:()=>({lean:async()=>[]}),findOne:async()=>null},emailSender:async m=>{sent.push(m);return {ok:true};},actProfileModel:{findOne:()=>{throw Error('Old add-on must not load pricing');}}});
+  assert.equal(result.failed,0);assert.equal(sent.length,0);
+});
