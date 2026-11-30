@@ -88,6 +88,10 @@ test('unchanged lineup repairs core mirrors without sending another calendar upd
 test('a known cancelled booking is never re-created in the diary',async()=>{
   const f=fixture();f.board.bookingStatus='cancelled';await f.run();assert.equal(f.counts().writes,0);
 });
+test('an unallocated manual row without a core booking never generates a false diary failure alert',async()=>{
+  const f=fixture();f.board.assignedMusicians=[];f.deps.loadBooking=async()=>null;
+  assert.equal((await f.run()).results[0].state,'not_required');assert.equal(f.counts().alerts,0);
+});
 
 test('Mongoose saves and query updates persist a sync request alongside the allocation',async()=>{
   const schema=new mongoose.Schema({assignedMusicians:[mongoose.Schema.Types.Mixed],calendarSync:mongoose.Schema.Types.Mixed});

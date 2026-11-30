@@ -27,6 +27,9 @@ export function installBookingCalendarSyncHooks(schema) {
   });
   schema.pre('save', function () {
     if (!assignmentPaths.some(path => this.isModified(path))) return;
+    if (!(this.assignedMusicians || []).some(confirmedCalendarMember) &&
+        !(this.calendarSync?.managedMembers || this.$locals.previousCalendarMembers || []).some(confirmedCalendarMember) &&
+        !this.calendarSync?.version) return;
     const hash = bookingLineupFingerprint(this.assignedMusicians || []);
     if (hash === this.calendarSync?.requestedHash) return;
     this.calendarSync = {...(this.calendarSync?.toObject?.() || this.calendarSync || {}),

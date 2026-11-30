@@ -85,6 +85,12 @@ export async function runBookingCalendarSync({boardId, limit = 10, deps, now = (
         continue;
       }
       const booking = await d.loadBooking(board);
+      if (!booking && !(board.assignedMusicians || []).some(confirmedCalendarMember) &&
+          !(board.calendarSync.managedMembers || []).some(confirmedCalendarMember)) {
+        await d.boards.updateOne(current, {$set: {'calendarSync.state': 'not_required'}});
+        results.push({boardId: String(board._id), state: 'not_required'});
+        continue;
+      }
       if (!booking) throw new Error('No linked booking record could be found for the saved allocation.');
       const members = await d.loadMembers(board.assignedMusicians || []);
       const previous = await d.loadMembers(board.calendarSync.managedMembers || booking.assignedMusicians || []);
