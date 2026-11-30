@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import Acceptance from '../models/originalAgreementAcceptanceModel.js';
+import Project from '../models/originalProjectModel.js';
 
 export const originalAgreementType = round => ['mix', 'master'].includes(round?.type) ? round.type : 'contributor';
 const acknowledgement = 'I have read and agree to these terms, including the master and songwriting framework. By entering my full name and ticking this box, I intend to sign this agreement electronically for this project and role.';
@@ -52,7 +53,12 @@ export async function recordOriginalAgreement({ input, projectId, projectTitle =
 export async function requireCurrentOriginalAgreement({ agreementAcceptanceId, projectId, musicianId, roleName, type = 'contributor' }) {
   const current = getOriginalAgreement(type);
   const saved = agreementAcceptanceId ? await Acceptance.findById(agreementAcceptanceId).lean() : null;
-  if (!saved || saved.accepted !== true || !saved.acceptedAt || !saved.fullName || String(saved.projectId) !== String(projectId) || String(saved.musicianId) !== String(musicianId) || saved.roleName !== String(roleName).trim().toLowerCase() || saved.type !== type || saved.version !== current.version || saved.textHash !== current.textHash || saved.text !== current.text) throw required('Review and accept the current agreement before this place can become a recording reservation.');
+  if (!saved || saved.accepted !== true || !saved.acceptedAt || !saved.fullName || String(saved.projectId) !== String(projectId) || String(saved.musicianId) !== String(musicianId) || saved.type !== type || saved.version !== current.version || saved.textHash !== current.textHash || saved.text !== current.text) throw required('Review and accept the current agreement before this place can become a recording reservation.');
+  const expectedRole = String(roleName).trim().toLowerCase();
+  if (saved.roleName !== expectedRole) {
+    const project = await Project.findById(projectId).select('roleNameAliases').lean();
+    if (!(project?.roleNameAliases || []).some(alias => String(alias.previousName).trim().toLowerCase() === saved.roleName && String(alias.currentName).trim().toLowerCase() === expectedRole)) throw required('Review and accept the current agreement before this place can become a recording reservation.');
+  }
   return saved;
 }
 

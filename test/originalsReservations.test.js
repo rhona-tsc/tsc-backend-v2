@@ -164,11 +164,22 @@ test('acceptance requires explicit consent, a name, exact current version and te
  const saved=await recordOriginalAgreement({...options,input:agreementInput,now});
  assert.equal(saved.text,terms.text);assert.equal(saved.textHash,terms.textHash);assert.equal(saved.acceptedAt,now);assert.equal(saved.fullName,'Test Musician');
 });
-test('agreement evidence cannot be borrowed from a different person, project, role or contract type',async()=>{
+test('agreement evidence cannot be borrowed from a different person, project, role or contract type',async t=>{
+ t.mock.method(Project,'findById',()=>({select:()=>({lean:async()=>({roleNameAliases:[]})})}));
  const saved=await acceptedFor();const binding={agreementAcceptanceId:saved._id,projectId,musicianId:player,roleName:'Bass'};
  for(const patch of [{musicianId:owner},{projectId:owner},{roleName:'Keys'},{type:'mix'}]) await assert.rejects(requireCurrentOriginalAgreement({...binding,...patch}),{code:'ORIGINALS_AGREEMENT_REQUIRED'});
  assert.equal((await requireCurrentOriginalAgreement(binding))._id,saved._id);
  saved.text+=' changed';await assert.rejects(requireCurrentOriginalAgreement(binding),{code:'ORIGINALS_AGREEMENT_REQUIRED'});
+});
+test('an explicit project label alias preserves the exact signed evidence but cannot authorise another role',async t=>{
+ const oldRole='Bass guitar – build the pocket with the drums and support the established harmony';
+ const saved=await acceptedFor(player,oldRole);const before=JSON.stringify(saved);
+ t.mock.method(Project,'findById',id=>({select:()=>({lean:async()=>String(id)===projectId?{roleNameAliases:[{previousName:oldRole,currentName:'Bass guitar'}]}:null})}));
+ const binding={agreementAcceptanceId:saved._id,projectId,musicianId:player,roleName:'Bass guitar'};
+ assert.equal((await requireCurrentOriginalAgreement(binding))._id,saved._id);
+ assert.equal(JSON.stringify(saved),before);
+ for(const patch of [{roleName:'Guitar'},{musicianId:owner},{projectId:owner}]) await assert.rejects(requireCurrentOriginalAgreement({...binding,...patch}),{code:'ORIGINALS_AGREEMENT_REQUIRED'});
+ saved.text+='changed';await assert.rejects(requireCurrentOriginalAgreement(binding),{code:'ORIGINALS_AGREEMENT_REQUIRED'});
 });
 test('legacy or stale advance consent never auto-activates a recording clock',async t=>{
  const rows=slotStore(t);const saved=await acceptedFor();saved.version='old';

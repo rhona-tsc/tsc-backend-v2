@@ -57,6 +57,9 @@ const originalProjectSchema = new mongoose.Schema(
     description: { type: String, required: true, trim: true, maxlength: 5000 },
     genres: { type: [String], default: [] },
     requestedRoles: { type: [requestedRoleSchema], default: [] },
+    // Explicit administrative label changes preserve the original signed role
+    // wording without granting an agreement for a different musical part.
+    roleNameAliases: { type: [{ previousName: String, currentName: String }], default: [] },
     hasInitialStem: { type: Boolean, default: false },
     sourceType: {
       type: String,
