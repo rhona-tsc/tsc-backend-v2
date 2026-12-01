@@ -4,6 +4,7 @@ import { requireOriginalStemReviews } from '../services/originalsRecordingContex
 import { originalSubmissionCommit } from "../services/originalsSubmissionCommitService.js";
 import { originalStemChatActivity } from "../services/originalsStemChatActivityService.js";
 import { addOriginalAssetCredits, addOriginalRoleCredits } from "../services/originalsAssetCreditService.js";
+import { addOriginalReservedPlaces } from '../services/originalsReservedPlacesService.js';
 import { advanceOriginalRound } from "../services/originalsRoundProgressionService.js";
 import { browseOriginalMusicians } from "../services/originalsMusicianDirectoryService.js";
 import { canSeeMusicianInDirectory } from '../services/musicianDirectoryVisibility.js';
@@ -116,6 +117,7 @@ export const getOriginalProjectWorkspace = async (req, res) => {
     workspace.assets = await addOriginalAssetCredits({ assets: workspace.assets, project, submissions, reservations });
     workspace.messages = await addOriginalChatProfiles(workspace.messages);
     workspace.roleProgress = await addOriginalRoleCredits({ roles: workspace.roleProgress, project, submissions, reservations });
+    workspace.roleProgress = await addOriginalReservedPlaces({ roles: workspace.roleProgress, project, reservations, futureReservations, submissions, user: req.user });
     return res.json(workspace);
   } catch (error) {
     console.error("❌ getOriginalProjectWorkspace error:", error);
