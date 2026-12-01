@@ -15,6 +15,10 @@ const schema = new mongoose.Schema({
   agreementTextHash: { type: String },
   activeReservationId: { type: mongoose.Schema.Types.ObjectId, ref: 'originalreservation', default: null },
 }, { timestamps: true });
+// This is a derived lookup field, never an independently editable role label.
+schema.pre('validate', function () {
+  if (typeof this.roleName === 'string') this.roleKey = this.roleName.trim().toLowerCase();
+});
 schema.index({ projectId: 1, roleKey: 1, seatNumber: 1 }, { unique: true, partialFilterExpression: { state: 'waiting' } });
 schema.index({ projectId: 1, roleKey: 1, musicianId: 1 }, { unique: true, partialFilterExpression: { state: 'waiting' } });
 export default mongoose.models.originalrolereservation || mongoose.model('originalrolereservation', schema);
