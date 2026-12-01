@@ -1,3 +1,4 @@
+import { buildTscEmailFooter, buildTscEmailFooterText } from '../utils/tscEmailBranding.js';
 import { venueCredibilityCopy, venueReferralCopy } from './venuePartnershipCopy.js';
 import crypto from 'node:crypto';
 import Venue from '../models/venueModel.js';
@@ -30,9 +31,10 @@ export function postGigMessage({ venue, booking, actName, claimLink, preferences
     `Your changes publish as soon as you save. For an older event note or visit that needs correcting, tell us its date and room in the private correction-request box.`,
     ...(includePartnership ? [venueCredibilityCopy, venueReferralCopy] : []),
     `Best wishes,\nRhona\nThe Supreme Collective`, `Choose whether to receive recommended-supplier emails and/or venue profile update emails:\n${preferencesLink}`];
-  const text = blocks.join('\n\n');
+  const text = [...blocks, buildTscEmailFooterText()].join('\n\n');
   let html = blocks.map(block => `<p>${escape(block).replace(/\n/g, '<br>')}</p>`).join('');
   for (const url of [profile, claimLink, preferencesLink]) html = html.replace(escape(url), `<a href="${escape(url)}">${url === claimLink ? 'Update your venue listing' : url === preferencesLink ? 'Manage email preferences' : 'View your venue listing'}</a>`);
+  html = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.7;color:#222;">${html}${buildTscEmailFooter({ audience: 'venue' })}</div>`;
   return { subject: `Your venue listing now includes our latest visit — ${venue.name}`, text, html };
 }
 

@@ -1,3 +1,4 @@
+import { buildTscEmailFooter, buildTscEmailFooterText } from '../utils/tscEmailBranding.js';
 import { venueCredibilityCopy, venueReferralCopy } from './venuePartnershipCopy.js';
 const key = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^the/, '');
 const dateLabel = value => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' });
@@ -41,10 +42,11 @@ export function venueInvitation({ venue, contactName = '', claimLink, upcoming =
     `Best wishes,\nRhona\nThe Supreme Collective\nhttps://thesupremecollective.co.uk`,
     `If you'd prefer not to receive recommended-supplier emails and/or venue profile update emails from us, you can untick either option and save your settings here:\n${preferencesLink}`);
   if (venue._id) blocks.splice(3, 0, `View your listing: https://thesupremecollective.co.uk/venues/?venue=${venue._id}`);
-  const text = blocks.join('\n\n');
+  const text = [...blocks, buildTscEmailFooterText()].join('\n\n');
   let html = blocks.map(block => `<p>${escapeHtml(block).replace(/\n/g, '<br>')}</p>`).join('');
   if (/^https?:\/\//.test(claimLink || '')) html = html.replace(escapeHtml(claimLink), `<a href="${escapeHtml(claimLink)}" style="display:inline-block;background:#ff6677;color:#111;padding:12px 20px;border-radius:24px;text-decoration:none;font-weight:bold">Review and update your free listing</a>`);
   if (/^https?:\/\//.test(preferencesLink || '')) html = html.replace(escapeHtml(preferencesLink), `<a href="${escapeHtml(preferencesLink)}">Manage venue email preferences</a>`);
   if (venue._id) { const url = `https://thesupremecollective.co.uk/venues/?venue=${venue._id}`;html = html.replace(escapeHtml(url), `<a href="${escapeHtml(url)}">View your venue profile</a>`); }
+  html = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.7;color:#222;">${html}${buildTscEmailFooter({ audience: 'venue' })}</div>`;
   return { subject: `Your complimentary venue listing — ${venue.name}`, text, html, pastVisits: past, upcomingVisits: future, filmingVisits: filming };
 }
