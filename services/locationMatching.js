@@ -31,6 +31,6 @@ export function countyForReview(review, venues = []) {
   const event = '(?:wedding|reception|party|event|celebration|performed|played)';
   return new RegExp(`\\b${event}\\b.{0,80}\\b(?:in|at) (?:the )?(?:${places.join('|')})\\b|\\b${locationKey(county)} ${event}\\b`).test(text) ? county : '';
 }
-export const isPublicVenue = venue => !!String(venue.name || '').trim()
+export const isPublicVenue = venue => venue.publicListingSuppressed !== true && !!String(venue.name || '').trim()
   && !/^(?:private|home|residential)(?:\s|$)/i.test(venue.name)
   && !/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(venue.name);
