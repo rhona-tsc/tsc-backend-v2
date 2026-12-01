@@ -5,6 +5,8 @@ import {reconcileDirectOfferAllocations} from './services/directBookingOffers.js
 import {processPendingBookingRoleUpgrades} from './services/bookingRoleUpgrade.js';
 import {deliverDeputyOutcomeEmails} from './services/deputyOutcomeEmailService.js';
 import {processDependentBookingOffers} from './services/dependentBookingOffer.js';
+import { runVenuePostGig } from './services/venuePostGig.js';
+import venueEmailPreferencesRoutes from './routes/venueEmailPreferencesRoutes.js';
 import {runCalendarDeclineReconciliation} from './services/calendarDeclineService.js';
 import voiceIvrRoutes from './routes/voiceIvr.js';
 import {runBookingAllocationEscalation} from './services/bookingAllocationReview.js';
@@ -778,6 +780,7 @@ app.use("/api/originals", originalsRoutes);
 // Deployment capability only; no roster or musician data is exposed here.
 app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true,paOfferDutySafety:true,cataloguePricingVisibility:true}));
 app.use("/api/regular-deputies", regularDeputiesRoutes);
+app.use("/api/venue-email-preferences", venueEmailPreferencesRoutes);
 app.use("/api/venues", venueRoutes);
 app.use("/api/locations", locationPageRoutes);
 
@@ -1010,6 +1013,10 @@ cron.schedule("*/15 * * * *", async () => {
     console.error("❌ [CRON] Video migration automation failed:", error?.message || error);
   }
 }, { timezone: "Europe/London" });
+
+// Venue follow-up: records the latest public performance, then contacts only venues
+// that have not updated their profile. Disabled until an explicit start date is set.
+cron.schedule('0 10 * * *', async () => { try { const result = await runVenuePostGig();if (!result.disabled) console.log('Venue follow-up results', result.results); } catch (error) { console.error('Venue follow-up failed', error.message); } }, { timezone: 'Europe/London' });
 
 // Review digest: Wednesday and Friday at 09:00 London time, maximum 50 items.
 cron.schedule("0 9 * * 3,5", async () => {

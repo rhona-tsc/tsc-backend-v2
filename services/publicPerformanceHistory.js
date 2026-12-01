@@ -52,6 +52,7 @@ export function buildPublicPerformanceHistory(acts, venues, now = new Date()) {
 
 let cached;
 let expires = 0;
+export function invalidatePublicPerformanceHistory() { cached = undefined; expires = 0; }
 export async function getPublicPerformanceHistory() {
   if (cached && Date.now() < expires) return cached;
   const [acts, venues] = await Promise.all([

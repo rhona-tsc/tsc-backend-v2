@@ -10,6 +10,12 @@ import { getPublicPerformanceHistory } from '../services/publicPerformanceHistor
 import crypto from "crypto";
 import validator from "validator";
 import { sendEmail } from "../utils/sendEmail.js";
+import { publishVenueSubmission, validateVenueSubmission } from '../services/venueSelfService.js';
+import { venueInvitation } from '../services/venueInvitation.js';
+import VenuePostGigDelivery from '../models/venuePostGigDeliveryModel.js';
+import { runVenuePostGig } from '../services/venuePostGig.js';
+import { getVenueEmailPreferences, venuePreferencesUrl } from '../services/venueEmailPreferences.js';
+import BookingBoardItem from '../models/bookingBoardItem.js';
 
 const router = express.Router();
 const clean = (v) => String(v ?? "").trim();
@@ -25,14 +31,14 @@ const uniqueStrings = (values) => [...new Set((values || []).map(clean).filter(B
 const publicSiteBase = clean(process.env.FRONTEND_URL || "https://thesupremecollective.co.uk").replace(/\/+$/, "");
 const claimTokenHash = (token) => crypto.createHash("sha256").update(clean(token)).digest("hex");
 const escapeHtml = (value) => clean(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
-const publicEditableFields = ["name", "address", "postcode", "county", "website", "publicDescription", "publicEmail", "publicPhone", "enquiryUrl", "googleMapsUrl", "what3wordsUrl", "photoAlt", "photoSourceUrl"];
+const publicEditableFields = ["name", "address", "postcode", "county", "website", "publicDescription", "publicEmail", "publicPhone", "enquiryUrl", "googleMapsUrl", "what3wordsUrl", "photoAlt", "photoSourceUrl", "socialFacebook", "socialInstagram", "socialTikTok", "socialYouTube", "socialOther", "parking"];
 const publicRoomFields = ["name", "performanceArea", "changingRoom", "soundLimitations", "soundLimiterDb", "curfewAndCloseTime", "paAndLighting", "powerAndStage", "capacity"];
 const sanitiseClaimChanges = (input = {}) => {
   const changes = {};
-  for (const field of publicEditableFields) changes[field] = clean(input[field]).slice(0, field === "publicDescription" ? 3000 : 500);
-  changes.rooms = (Array.isArray(input.rooms) ? input.rooms : []).slice(0, 20).map((room) => ({
+  for (const field of publicEditableFields) if (Object.hasOwn(input, field)) changes[field] = clean(input[field]).slice(0, field === "publicDescription" ? 3000 : field === "socialOther" ? 2500 : 500);
+  if (Object.hasOwn(input, 'rooms')) changes.rooms = (Array.isArray(input.rooms) ? input.rooms : []).slice(0, 20).map((room) => ({
     _id: clean(room?._id),
-    ...Object.fromEntries(publicRoomFields.map((field) => [field, clean(room?.[field]).slice(0, 1500)])),
+    ...Object.fromEntries(publicRoomFields.filter((field) => Object.hasOwn(room || {}, field)).map((field) => [field, clean(room[field]).slice(0, 1500)])),
   }));
   return changes;
 };
@@ -173,7 +179,7 @@ async function mergeBooking(booking) {
   let room = venue.rooms.find((r) => clean(r.name).toLowerCase() === clean(data.room.name).toLowerCase());
   if (!room) { venue.rooms.push({ ...data.room, sources: [source] }); room = venue.rooms[venue.rooms.length - 1]; }
   else {
-    for (const field of ["performanceArea", "accessAndLoading", "changingRoom", "soundLimitations", "soundLimiterDb", "curfewAndCloseTime", "paAndLighting", "capacity"]) room[field] ||= data.room[field];
+    for (const field of ["performanceArea", "accessAndLoading", "changingRoom", "soundLimitations", "soundLimiterDb", "curfewAndCloseTime", "paAndLighting", "capacity"]) { if (!venue.claimedAt || !publicRoomFields.includes(field)) room[field] ||= data.room[field]; }
     if (!room.sources.some((s) => s.kind === source.kind && s.sourceId === source.sourceId)) room.sources.push(source);
   }
   await venue.save();
@@ -186,12 +192,18 @@ const publicVenue = (venue) => ({
   address: venue.address,
   postcode: venue.postcode,
   county: venue.county,
-  website: venue.website,
+  website: venue.website || (!venue.claimedAt ? venue.homepageUrl : ""),
+  socialFacebook: venue.socialFacebook,
+  socialInstagram: venue.socialInstagram,
+  socialTikTok: venue.socialTikTok,
+  socialYouTube: venue.socialYouTube,
+  socialOther: venue.socialOther,
   publicDescription: venue.publicDescription,
   publicEmail: venue.publicEmail,
   publicPhone: venue.publicPhone,
   enquiryUrl: venue.enquiryUrl,
   photoUrl: venue.photoUrl,
+  filmingHistory: (venue.filmingHistory || []).map(item => ({ eventDate: item.eventDate, year: item.year, note: item.note })),
   photoAlt: venue.photoAlt || (venue.name ? `${venue.name} wedding venue` : "Wedding venue"),
   googleMapsUrl: venue.googleMapsUrl,
   what3wordsUrl: venue.what3wordsUrl,
@@ -219,6 +231,7 @@ const publicVenue = (venue) => ({
 
 const publicClaimSnapshot = (venue) => sanitiseClaimChanges({
   ...venue,
+  website: venue.website || (!venue.claimedAt ? venue.homepageUrl : "") || "",
   rooms: venue.rooms || [],
 });
 
@@ -249,7 +262,7 @@ router.get("/claim/:token", async (req, res) => {
     if (!claim || !claim.venueId) return res.status(404).json({ success: false, message: "This editing link is not valid" });
     if (claim.status === "expired") { claim.status = "invited"; claim.expiresAt = undefined; await claim.save(); }
     if (!["invited", "approved", "rejected"].includes(claim.status)) return res.status(409).json({ success: false, message: claim.status === "submitted" ? "These updates have already been submitted for review" : "This editing link is not currently available" });
-    return res.json({ success: true, venue: { _id: claim.venueId._id, ...publicClaimSnapshot(claim.venueId.toObject()), photoUrl: claim.venueId.photoUrl }, contactName: claim.contactName, contactEmail: claim.contactEmail, partnershipInterest: claim.partnershipInterest, partnershipMessage: claim.partnershipMessage });
+    return res.json({ success: true, venue: { _id: claim.venueId._id, ...publicClaimSnapshot(claim.venueId.toObject()), photoUrl: claim.venueId.photoUrl }, contactName: claim.contactName, contactEmail: claim.contactEmail, partnershipInterest: claim.partnershipInterest, partnershipMessage: claim.partnershipMessage, historicalCorrectionRequest: claim.historicalCorrectionRequest || '' });
   } catch (error) { return res.status(500).json({ success: false, message: error.message }); }
 });
 
@@ -261,6 +274,7 @@ router.post("/claim/:token", venuePhotoUpload.single("photo"), async (req, res) 
     let rawChanges = req.body?.changes || req.body || {};
     if (typeof rawChanges === "string") rawChanges = JSON.parse(rawChanges);
     const proposed = sanitiseClaimChanges(rawChanges);
+    validateVenueSubmission(proposed);
     if (proposed.publicEmail && !validator.isEmail(proposed.publicEmail)) return res.status(400).json({ success: false, message: "Enter a valid public email address or leave it blank" });
     if (req.file) {
       const uploaded = await uploadVenuePhoto(req.file, `claim-${claim._id}`);
@@ -270,10 +284,14 @@ router.post("/claim/:token", venuePhotoUpload.single("photo"), async (req, res) 
     claim.proposed = proposed;
     claim.partnershipInterest = Boolean(rawChanges.partnershipInterest);
     claim.partnershipMessage = clean(rawChanges.partnershipMessage).slice(0, 2000);
+    claim.historicalCorrectionRequest = clean(rawChanges.historicalCorrectionRequest).slice(0, 4000);
     claim.submittedAt = new Date();
-    claim.status = "submitted";
+    const previousPhotoId = clean(claim.venueId.photoPublicId);
+    publishVenueSubmission(claim.venueId, claim, proposed);
+    await claim.venueId.save();
     await claim.save();
-    return res.json({ success: true, message: "Your changes have been sent to The Supreme Collective for review" });
+    if (claim.proposedPhotoPublicId && previousPhotoId && previousPhotoId !== claim.proposedPhotoPublicId) cloudinary.uploader.destroy(previousPhotoId).catch(() => {});
+    return res.json({ success: true, published: true, message: "Your venue listing has been updated and published", venue: publicVenue(claim.venueId.toObject()) });
   } catch (error) { return res.status(400).json({ success: false, message: error.message || "Could not submit these changes" }); }
 });
 
@@ -299,11 +317,43 @@ router.get("/public/:id", async (req, res) => {
 
 router.use(authUser);
 
+router.get('/post-gig/status', async (_req, res) => {
+  try {
+    const recent = await VenuePostGigDelivery.find({}).select('-emailHash').populate('venueId', 'name').sort({ createdAt: -1 }).limit(30).lean();
+    res.json({ success: true, enabled: process.env.VENUE_POST_GIG_ENABLED === 'true', startDate: process.env.VENUE_POST_GIG_START_DATE || '', recent });
+  } catch (error) { res.status(500).json({ success: false, message: error.message }); }
+});
+router.post('/post-gig/preview', async (_req, res) => {
+  try { res.json({ success: true, preview: await runVenuePostGig({ dryRun: true }) }); }
+  catch (error) { res.status(500).json({ success: false, message: error.message }); }
+});
+
 router.get("/claims", async (req, res) => {
   try {
     const status = clean(req.query.status);
     const claims = await VenueClaim.find(status ? { status } : {}).populate("venueId", "name address photoUrl partnershipStatus").sort({ updatedAt: -1 }).lean();
     return res.json({ success: true, claims });
+  } catch (error) { return res.status(500).json({ success: false, message: error.message }); }
+});
+
+async function invitationForVenue(venue, contactName, claimLink, preferences = {}) {
+  const now = new Date();
+  const board = await BookingBoardItem.find({ eventDateISO: { $gte: now.toISOString().slice(0, 10) }, bookingStatus: { $ne: 'cancelled' } }).select('eventDateISO actName actTscName address').lean();
+  const upcoming = board.map(item => ({ date: item.eventDateISO, actName: item.actTscName || item.actName || '', venueName: (item.address || '').split(',')[0], venueAddress: item.address || '', status: 'confirmed' }));
+  return venueInvitation({ venue, contactName, claimLink, upcoming, now, ...preferences });
+}
+
+router.get('/:id/invitation-preview', async (req, res) => {
+  try {
+    const venue = await Venue.findById(req.params.id).lean();
+    if (!venue) return res.status(404).json({ success: false, message: 'Venue not found' });
+    const email = clean(req.query.contactEmail || venue.publicEmail);
+    const preferences = email ? await getVenueEmailPreferences(email) : { recommendedSupplier: true, venueUpdates: true };
+    const preferencesLink = email ? venuePreferencesUrl(email) : '[Your email preferences link]';
+    const invitation = await invitationForVenue(venue, clean(req.query.contactName), '[Your secure venue editing link]', { includePartnership: preferences.recommendedSupplier, preferencesLink });
+    invitation.preferencesLink = preferencesLink;
+    invitation.suppressed = !preferences.venueUpdates;
+    return res.json({ success: true, invitation });
   } catch (error) { return res.status(500).json({ success: false, message: error.message }); }
 });
 
@@ -313,6 +363,9 @@ router.post("/:id/claim-invite", async (req, res) => {
     if (!venue) return res.status(404).json({ success: false, message: "Venue not found" });
     const contactEmail = clean(req.body?.contactEmail).toLowerCase();
     if (!validator.isEmail(contactEmail)) return res.status(400).json({ success: false, message: "Enter a valid venue email address" });
+    const preferences = await getVenueEmailPreferences(contactEmail);
+    if (!preferences.venueUpdates) return res.status(409).json({ success: false, message: 'This contact has opted out of venue profile update emails' });
+    const preferencesLink = venuePreferencesUrl(contactEmail);
     const rawToken = crypto.randomBytes(32).toString("hex");
     const claim = req.body?.claimId ? await VenueClaim.findById(req.body.claimId) : null;
     const target = claim || new VenueClaim({ venueId: venue._id, contactEmail });
@@ -327,12 +380,12 @@ router.post("/:id/claim-invite", async (req, res) => {
     venue.partnershipLastContactedAt = new Date();
     await venue.save();
     const claimLink = `${publicSiteBase}/venues/claim/${rawToken}/`;
-    const greeting = target.contactName ? `Hi ${target.contactName},` : "Hello,";
+    const invitation = await invitationForVenue(venue.toObject(), target.contactName, claimLink, { preferencesLink, includePartnership: preferences.recommendedSupplier });
     const emailResult = await sendEmail({
       to: contactEmail,
-      subject: `Review ${venue.name} on The Supreme Collective`,
-      text: `${greeting}\n\nWe have performed at ${venue.name} and would love you to review its listing in our Venue Guide. Use this secure link to suggest updates, add an official photo and let us know if you would like to discuss a recommended-supplier partnership:\n\n${claimLink}\n\nNothing is published until our team reviews it. You can keep this link and return whenever the listing needs updating.\n\nThe Supreme Collective`,
-      html: `<p>${escapeHtml(greeting)}</p><p>We have performed at <strong>${escapeHtml(venue.name)}</strong> and would love you to review its listing in our Venue Guide.</p><p><a href="${claimLink}">Review and update the venue listing</a></p><p>You can suggest public details, add an official photo and let us know if you would like to discuss a recommended-supplier partnership. Nothing is published until our team reviews it. You can keep this link and return whenever the listing needs updating.</p><p>The Supreme Collective</p>`,
+      subject: invitation.subject,
+      text: invitation.text,
+      html: invitation.html,
       replyTo: process.env.SMTP_REPLY_TO || "hello@thesupremecollective.co.uk",
     });
     return res.json({ success: true, claim: target, claimLink, emailSent: Boolean(emailResult?.ok), emailError: emailResult?.ok ? "" : (emailResult?.error || emailResult?.reason || "Email could not be sent") });
@@ -348,7 +401,7 @@ router.post("/claims/:id/approve", async (req, res) => {
     const changes = sanitiseClaimChanges(claim.proposed || {});
     for (const field of publicEditableFields) if (Object.hasOwn(changes, field)) venue[field] = changes[field];
     venue.normalizedKey = normaliseKey(venue.name, venue.address);
-    for (const proposedRoom of changes.rooms) {
+    for (const proposedRoom of changes.rooms || []) {
       const existingRoom = (proposedRoom._id && venue.rooms.id(proposedRoom._id))
         || venue.rooms.find((room) => clean(room.name).toLowerCase() === clean(proposedRoom.name).toLowerCase());
       if (existingRoom) {
@@ -470,7 +523,7 @@ router.post("/imports/event-sheets/confirm", async (req, res) => {
         let room = venue.rooms.find((entry) => clean(entry.name).toLowerCase() === clean(incomingRoom.name).toLowerCase());
         if (!room) { venue.rooms.push({ ...incomingRoom, sources: [source] }); continue; }
         for (const field of ["performanceArea", "accessAndLoading", "changingRoom", "soundLimitations", "soundLimiterDb", "curfewAndCloseTime", "paAndLighting", "powerAndStage", "capacity"]) {
-          if (!clean(room[field]) && clean(incomingRoom[field])) room[field] = incomingRoom[field];
+          if ((!venue.claimedAt || !publicRoomFields.includes(field)) && !clean(room[field]) && clean(incomingRoom[field])) room[field] = incomingRoom[field];
         }
         if (!room.sources.some((entry) => entry.kind === source.kind && entry.sourceId === source.sourceId)) room.sources.push(source);
       }
