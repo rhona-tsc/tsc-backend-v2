@@ -1,3 +1,4 @@
+import { reserveVenueInvitation } from '../services/venueInvitationDelivery.js';
 import express from "express";
 import Venue from "../models/venueModel.js";
 import VenueClaim from "../models/venueClaimModel.js";
@@ -358,6 +359,7 @@ router.get('/:id/invitation-preview', async (req, res) => {
 });
 
 router.post("/:id/claim-invite", async (req, res) => {
+  let campaignDelivery = null; let mailAttempted = false;
   try {
     const venue = await Venue.findById(req.params.id);
     if (!venue) return res.status(404).json({ success: false, message: "Venue not found" });
@@ -366,6 +368,14 @@ router.post("/:id/claim-invite", async (req, res) => {
     const preferences = await getVenueEmailPreferences(contactEmail);
     if (!preferences.venueUpdates) return res.status(409).json({ success: false, message: 'This contact has opted out of venue profile update emails' });
     const preferencesLink = venuePreferencesUrl(contactEmail);
+    if (req.body?.campaignId) {
+      const reservation = await reserveVenueInvitation({ campaignId: clean(req.body.campaignId), contactEmail, venueId: venue._id });
+      if (!reservation.reserved) {
+        if (reservation.delivery?.state === 'sent') return res.json({ success: true, emailSent: true, alreadySent: true, deliveryId: reservation.delivery._id });
+        return res.status(409).json({ success: false, message: 'This campaign invitation has already been attempted and needs delivery review before any retry', deliveryState: reservation.delivery?.state || 'unknown' });
+      }
+      campaignDelivery = reservation.delivery;
+    }
     const rawToken = crypto.randomBytes(32).toString("hex");
     const claim = req.body?.claimId ? await VenueClaim.findById(req.body.claimId) : null;
     const target = claim || new VenueClaim({ venueId: venue._id, contactEmail });
@@ -376,20 +386,34 @@ router.post("/:id/claim-invite", async (req, res) => {
     target.expiresAt = undefined;
     target.status = "invited";
     await target.save();
-    venue.partnershipStatus = venue.partnershipStatus === "not_contacted" ? "invited" : venue.partnershipStatus;
-    venue.partnershipLastContactedAt = new Date();
-    await venue.save();
+    if (campaignDelivery) { campaignDelivery.claimId = target._id;await campaignDelivery.save(); }
     const claimLink = `${publicSiteBase}/venues/claim/${rawToken}/`;
     const invitation = await invitationForVenue(venue.toObject(), target.contactName, claimLink, { preferencesLink, includePartnership: preferences.recommendedSupplier });
+    mailAttempted = true;
     const emailResult = await sendEmail({
+      messageId: campaignDelivery ? `<${campaignDelivery.campaignId}-${campaignDelivery.emailHash.slice(0, 24)}@thesupremecollective.co.uk>` : undefined,
       to: contactEmail,
       subject: invitation.subject,
       text: invitation.text,
       html: invitation.html,
       replyTo: process.env.SMTP_REPLY_TO || "hello@thesupremecollective.co.uk",
     });
-    return res.json({ success: true, claim: target, claimLink, emailSent: Boolean(emailResult?.ok), emailError: emailResult?.ok ? "" : (emailResult?.error || emailResult?.reason || "Email could not be sent") });
-  } catch (error) { return res.status(500).json({ success: false, message: error.message }); }
+    if (emailResult?.ok) {
+      venue.partnershipStatus = venue.partnershipStatus === 'not_contacted' ? 'invited' : venue.partnershipStatus;
+      venue.partnershipLastContactedAt = new Date();await venue.save();
+    }
+    if (campaignDelivery) {
+      campaignDelivery.state = emailResult?.ok ? 'sent' : 'failed';
+      campaignDelivery.messageId = emailResult?.messageId || '';
+      campaignDelivery.sentAt = emailResult?.ok ? new Date() : undefined;
+      campaignDelivery.lastError = emailResult?.ok ? '' : String(emailResult?.error || emailResult?.reason || 'Email service did not confirm acceptance').slice(0, 500);
+      await campaignDelivery.save();
+    }
+    return res.json({ success: true, claim: target, claimLink, preferencesLink, deliveryId: campaignDelivery?._id, emailSent: Boolean(emailResult?.ok), emailError: emailResult?.ok ? "" : (emailResult?.error || emailResult?.reason || "Email could not be sent") });
+  } catch (error) {
+    if (campaignDelivery?.state === 'sending') { campaignDelivery.state = mailAttempted ? 'uncertain' : 'failed';campaignDelivery.lastError = 'Needs manual delivery review';await campaignDelivery.save().catch(() => {}); }
+    return res.status(500).json({ success: false, message: error.message });
+  }
 });
 
 router.post("/claims/:id/approve", async (req, res) => {
