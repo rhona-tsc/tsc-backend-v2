@@ -1,4 +1,5 @@
 import {runBookingCalendarSync} from './services/bookingCalendarSync.js';
+import {runBookingMusicianHandovers} from './services/bookingMusicianHandovers.js';
 import {processPendingPaAllocations} from './services/paAllocationService.js';
 import {notifyDirectOfferManagers} from './services/directOfferManagerEmail.js';
 import {reconcileDirectOfferAllocations} from './services/directBookingOffers.js';
@@ -933,6 +934,7 @@ cron.schedule("* * * * *", () => {
 // Recover allocation diary writes after transient failures and process restarts.
 cron.schedule('* * * * *', () => {
   runBookingCalendarSync().catch(error => console.error('Booking diary sync failed:', error.message));
+  runBookingMusicianHandovers().catch(error => console.error('Musician handover check failed:', error.message));
 }, {timezone: 'Europe/London', noOverlap: true});
 
 // Notify other applicants after an allocation, respecting their separate preference.

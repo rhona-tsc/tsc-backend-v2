@@ -1,8 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import {calendarMusicianProfiles,calendarMusicianProfileUrl,calendarMusicianDisplayName} from '../utils/calendarMusicianProfiles.js';
 
 const greg='6ac8e16b884d0ae986191b1f',david='6afdf8456466d0601dc60e3d';
+test('Mongoose assignment subdocuments retain names and duties in diary descriptions',async()=>{
+  const Model=mongoose.model('DiaryProfileSubdocumentTest',new mongoose.Schema({members:[{name:String,role:String,duties:[String],musicianId:String}]}));
+  const doc=new Model({members:[{name:'Josh Draper',role:'Electric Guitar',duties:['PA provision'],musicianId:greg}]});
+  const [member]=await calendarMusicianProfiles(doc.members,{loadProfiles:async()=>[{_id:greg,musicianSlug:'josh-d'}]});
+  assert.equal(calendarMusicianDisplayName(member),'Josh D.');assert.equal(member.role,'Electric Guitar');
+  assert.deepEqual(member.duties,['PA provision']);
+});
 test('calendar links use current canonical slugs, with a single lookup for the lineup',async()=>{
   let calls=0;
   const members=await calendarMusicianProfiles([{musicianId:greg,musicianSlug:'old-greg'},{musicianId:david},{musicianId:greg}],{

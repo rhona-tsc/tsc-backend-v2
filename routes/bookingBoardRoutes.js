@@ -2940,6 +2940,35 @@ router.patch("/:id/mark-paid", musicianAuth, async (req, res) => {
   }
 });
 
+router.get('/:id/whatsapp-handovers', musicianAuth, async (req, res) => {
+  if (!isTSCAdmin(req.user)) return res.status(403).json({success:false,message:'Admin only.'});
+  try {
+    const row = await BookingBoardItem.findById(req.params.id).select('whatsappHandovers').lean();
+    if (!row) return res.status(404).json({success:false,message:'Booking not found.'});
+    return res.json({success:true,handovers:row.whatsappHandovers || []});
+  } catch { return res.status(500).json({success:false,message:'Could not load WhatsApp handovers.'}); }
+});
+
+router.post('/:id/whatsapp-handovers/:key/complete', musicianAuth, async (req, res) => {
+  if (!isTSCAdmin(req.user)) return res.status(403).json({success:false,message:'Admin only.'});
+  if (!['incomingAdded','historyShared','outgoingRemoved'].every(key => req.body?.[key] === true))
+    return res.status(400).json({success:false,message:'Confirm the new musician was added, history was shared and the cancelled musician was removed.'});
+  try {
+    const row = await BookingBoardItem.findById(req.params.id).lean();
+    if (!row) return res.status(404).json({success:false,message:'Booking not found.'});
+    const {bookingHandoverPlans} = await import('../services/bookingHandoverState.js');
+    const task = (row.whatsappHandovers || []).find(item => item.key === req.params.key);
+    if (!task) return res.status(404).json({success:false,message:'Handover not found.'});
+    if (task.state !== 'completed' && !bookingHandoverPlans(row).some(plan => plan.key === task.key))
+      return res.status(409).json({success:false,message:'The lineup has changed. Refresh the booking before completing this handover.'});
+    if (task.state !== 'completed') await BookingBoardItem.collection.updateOne({_id:row._id,'whatsappHandovers.key':task.key},
+      {$set:{'whatsappHandovers.$.state':'completed','whatsappHandovers.$.completedAt':new Date(),
+        'whatsappHandovers.$.completedBy':String(req.user?.email || req.user?.id || req.user?._id || 'admin'),
+        'whatsappHandovers.$.checks':{incomingAdded:true,historyShared:true,outgoingRemoved:true}}});
+    return res.json({success:true});
+  } catch { return res.status(500).json({success:false,message:'Could not save the WhatsApp handover.'}); }
+});
+
 router.post("/:id/whatsapp-group", musicianAuth, async (req, res) => {
   try {
     if (!isTSCAdmin(req.user)) {

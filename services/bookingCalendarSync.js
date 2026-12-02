@@ -93,7 +93,8 @@ export async function runBookingCalendarSync({boardId, limit = 10, deps, now = (
       }
       if (!booking) throw new Error('No linked booking record could be found for the saved allocation.');
       const members = await d.loadMembers(board.assignedMusicians || []);
-      const previous = await d.loadMembers(board.calendarSync.managedMembers || booking.assignedMusicians || []);
+      const previous = await d.loadMembers([...(board.calendarSync.managedMembers || booking.assignedMusicians || []),
+        ...(board.calendarSync.retiredMembers || [])]);
       const activeIds = new Set(members.filter(confirmedCalendarMember).map(member => clean(member.musicianId) || member.email));
       const removed = previous.filter(member => !activeIds.has(clean(member.musicianId) || member.email))
         .map(member => ({...member, status: 'withdrawn'}));

@@ -79,7 +79,7 @@ const lineupFor = async (booking = {}, assignedMusicians = []) => {
     booking?.bookingDetails?.assignedMusicians,
   ].find((items) => Array.isArray(items) && items.length) || [];
   const members = await calendarMusicianProfiles(candidates
-    .filter((member) => ["accepted", "confirmed"].includes(clean(member?.status).toLowerCase())));
+    .filter((member) => ["accepted", "confirmed"].includes(clean(member?.status).toLowerCase()) && !member.withdrawnAt));
   return members
     .map((member) => {
       const name = calendarMusicianDisplayName(member);
@@ -218,7 +218,8 @@ export async function updateOrCreateBookingEvent({ booking, assignedMusicians = 
     },
   };
 
-  const assignments = assignedMusicians.length ? assignedMusicians : calendarBooking.assignedMusicians || [];
+  const assignments = [...(assignedMusicians.length ? assignedMusicians : calendarBooking.assignedMusicians || []),
+    ...(boardBooking?.calendarSync?.retiredMembers || [])];
   const resolved = await upsertSharedBookingCalendar({cal,booking,ref,payload:eventPayload,assignments,
     readStoredIdentity: () => Booking.collection.findOne(
       booking._id ? {_id:booking._id} : {bookingId:ref},

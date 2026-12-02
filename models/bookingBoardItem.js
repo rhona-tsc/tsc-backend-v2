@@ -300,6 +300,7 @@ const BookingBoardItemSchema = new mongoose.Schema(
     whatsappGroupSetUp: { type: Boolean, default: false },
     whatsappGroupInviteSentAt: { type: Date, default: null },
     whatsappGroupInviteDelivery: { type: mongoose.Schema.Types.Mixed, default: {} },
+    whatsappHandovers: {type: [mongoose.Schema.Types.Mixed], default: []},
     contractUrl: { type: String }, // link to generated contract PDF/HTML
     eventDateISO: { type: String, index: true }, // "2025-09-20"
     enquiryDateISO: { type: String }, // "yyyy-mm-dd" — first contact

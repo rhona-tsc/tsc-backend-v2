@@ -75,6 +75,14 @@ test('replacing a musician removes their managed guest while retaining the new c
     assert.equal(members.find(m=>m.email==='mark@example.test').status,'confirmed');return 'existing';};
   await f.run();assert.deepEqual(f.board.calendarSync.managedMembers,[{musicianId:'person',email:member.email,status:'confirmed'}]);
 });
+test('a prior withdrawal still removes its diary guest after a different replacement offer overwrote the slot',async()=>{
+  const f=fixture();f.board.calendarSync.managedMembers=[member];
+  f.board.calendarSync.retiredMembers=[{...member,musicianId:'old',email:'old@example.test',status:'withdrawn'}];
+  let checked=false;
+  f.deps.syncCalendar=async(_booking,members)=>{
+    assert.equal(members.find(m=>m.email==='old@example.test').status,'withdrawn');checked=true;return 'existing';};
+  await f.run();assert.equal(checked,true);
+});
 test('uncertain diary identity remains queued for review instead of creating another invitation',async()=>{
   const f=fixture();f.deps.syncCalendar=async()=>{throw Object.assign(new Error('Ambiguous diary'),{code:'BOOKING_CALENDAR_REVIEW_REQUIRED'});};
   assert.equal((await f.run()).results[0].state,'review_required');

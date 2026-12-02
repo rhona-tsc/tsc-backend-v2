@@ -11,7 +11,8 @@ export async function calendarMusicianProfiles(members = [], {
   const ids = [...new Set(members.map(member => clean(member.musicianId || member.musician?._id)).filter(objectId))];
   const profiles = ids.length ? await loadProfiles(ids) : [];
   const byId = new Map(profiles.map(person => [String(person._id), person]));
-  return members.map(member => {
+  return members.map(raw => {
+    const member = raw?.toObject?.() || raw;
     const id = clean(member.musicianId || member.musician?._id);
     const canonical = byId.get(id);
     return { ...member, ...(canonical?.firstName ? {firstName:canonical.firstName,lastName:canonical.lastName || ''} : {}), musicianSlug: canonical
