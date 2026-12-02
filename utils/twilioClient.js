@@ -227,7 +227,6 @@ async function rememberWhatsAppDelivery({
           channel: "whatsapp",
           body: fallbackBody,
           source,
-          status: String(status || "queued"),
           smsFallbackStatus: smsFallbackRequired ? "pending" : "not_required",
           failureEmailTo,
           failureEmailSubject: String(failureEmail?.subject || "").trim(),
@@ -235,6 +234,10 @@ async function rememberWhatsAppDelivery({
           failureEmailStatus: failureEmailTo ? "pending" : "not_required",
           expiresAt: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000),
         },
+        // A callback may already have stored delivered/read/undelivered while
+        // the original send was still returning. Initial metadata must not
+        // reset that provider result back to sent.
+        $setOnInsert: { status: String(status || "queued") },
       },
       { upsert: true, setDefaultsOnInsert: true },
     );
