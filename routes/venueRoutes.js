@@ -238,7 +238,7 @@ const publicClaimSnapshot = (venue) => sanitiseClaimChanges({
 
 router.post("/public/:id/claim-request", async (req, res) => {
   try {
-    const venue = await Venue.findById(req.params.id).select("_id name").lean();
+    const venue = await Venue.findOne({ _id: req.params.id, publicListingSuppressed: { $ne: true } }).select("_id name").lean();
     if (!venue) return res.status(404).json({ success: false, message: "Venue not found" });
     const contactEmail = clean(req.body?.contactEmail).toLowerCase();
     const contactName = clean(req.body?.contactName);
@@ -260,7 +260,7 @@ router.post("/public/:id/claim-request", async (req, res) => {
 router.get("/claim/:token", async (req, res) => {
   try {
     const claim = await VenueClaim.findOne({ tokenHash: claimTokenHash(req.params.token) }).populate("venueId");
-    if (!claim || !claim.venueId) return res.status(404).json({ success: false, message: "This editing link is not valid" });
+    if (!claim || !claim.venueId || claim.venueId.publicListingSuppressed) return res.status(404).json({ success: false, message: "This editing link is not valid" });
     if (claim.status === "expired") { claim.status = "invited"; claim.expiresAt = undefined; await claim.save(); }
     if (!["invited", "approved", "rejected"].includes(claim.status)) return res.status(409).json({ success: false, message: claim.status === "submitted" ? "These updates have already been submitted for review" : "This editing link is not currently available" });
     return res.json({ success: true, venue: { _id: claim.venueId._id, ...publicClaimSnapshot(claim.venueId.toObject()), photoUrl: claim.venueId.photoUrl }, contactName: claim.contactName, contactEmail: claim.contactEmail, partnershipInterest: claim.partnershipInterest, partnershipMessage: claim.partnershipMessage, historicalCorrectionRequest: claim.historicalCorrectionRequest || '' });
@@ -270,7 +270,7 @@ router.get("/claim/:token", async (req, res) => {
 router.post("/claim/:token", venuePhotoUpload.single("photo"), async (req, res) => {
   try {
     const claim = await VenueClaim.findOne({ tokenHash: claimTokenHash(req.params.token), status: { $in: ["invited", "approved", "rejected", "expired"] } }).populate("venueId");
-    if (!claim || !claim.venueId) return res.status(404).json({ success: false, message: "This editing link is not valid" });
+    if (!claim || !claim.venueId || claim.venueId.publicListingSuppressed) return res.status(404).json({ success: false, message: "This editing link is not valid" });
     if (claim.status === "expired") claim.status = "invited";
     let rawChanges = req.body?.changes || req.body || {};
     if (typeof rawChanges === "string") rawChanges = JSON.parse(rawChanges);
@@ -301,7 +301,7 @@ router.get("/public", async (req, res) => {
     const q = clean(req.query.q);
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const filter = q ? { $or: ["name", "aliases", "address", "postcode", "county", "rooms.name"].map((field) => ({ [field]: { $regex: escaped, $options: "i" } })) } : {};
-    const venues = await Venue.find(filter).sort({ name: 1 }).lean();
+    const venues = await Venue.find({ ...filter, publicListingSuppressed: { $ne: true } }).sort({ name: 1 }).lean();
     const { venueHistories } = await getPublicPerformanceHistory();
     res.json({ success: true, venues: venues.map(venue => ({ ...publicVenue(venue), ...(venueHistories[String(venue._id)] || { performances: [], examples: [] }), county: venue.county })) });
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
@@ -309,7 +309,7 @@ router.get("/public", async (req, res) => {
 
 router.get("/public/:id", async (req, res) => {
   try {
-    const venue = await Venue.findById(req.params.id).lean();
+    const venue = await Venue.findOne({ _id: req.params.id, publicListingSuppressed: { $ne: true } }).lean();
     if (!venue) return res.status(404).json({ success: false, message: "Venue not found" });
     const { venueHistories } = await getPublicPerformanceHistory();
     res.json({ success: true, venue: { ...publicVenue(venue), ...(venueHistories[String(venue._id)] || { performances: [], examples: [] }), county: venue.county } });
@@ -363,6 +363,7 @@ router.post("/:id/claim-invite", async (req, res) => {
   try {
     const venue = await Venue.findById(req.params.id);
     if (!venue) return res.status(404).json({ success: false, message: "Venue not found" });
+    if (venue.publicListingSuppressed) return res.status(409).json({ success: false, message: "This venue has requested removal; invitations are disabled" });
     const contactEmail = clean(req.body?.contactEmail).toLowerCase();
     if (!validator.isEmail(contactEmail)) return res.status(400).json({ success: false, message: "Enter a valid venue email address" });
     const preferences = await getVenueEmailPreferences(contactEmail);

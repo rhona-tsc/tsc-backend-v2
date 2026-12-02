@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {retiredBookingMembers} from './bookingHandoverState.js';
 
 const clean = value => String(value || '').trim();
 const assignmentPaths = ['assignedMusicians', 'bookingMusicians', 'bandLineup', 'bookingDetails.assignedMusicians'];
@@ -32,9 +33,15 @@ export function installBookingCalendarSyncHooks(schema) {
         !this.calendarSync?.version) return;
     const hash = bookingLineupFingerprint(this.assignedMusicians || []);
     if (hash === this.calendarSync?.requestedHash) return;
+    const retiredMembers = retiredBookingMembers(this.$locals.previousCalendarMembers || [],
+      this.assignedMusicians || [], this.calendarSync?.retiredMembers || []);
     this.calendarSync = {...(this.calendarSync?.toObject?.() || this.calendarSync || {}),
       ...calendarSyncRequest(), requestedHash: hash,
+      retiredMembers,
       managedMembers: this.calendarSync?.managedMembers || this.$locals.previousCalendarMembers || []};
+  });
+  schema.post('save', function(doc) {
+    doc.$locals.previousCalendarMembers = (doc.assignedMusicians || []).map(member => member.toObject?.() || member);
   });
   for (const operation of ['updateOne', 'updateMany', 'findOneAndUpdate']) {
     schema.pre(operation, async function () {
@@ -47,6 +54,14 @@ export function installBookingCalendarSyncHooks(schema) {
         const before = await this.model.findOne(this.getQuery()).select('assignedMusicians calendarSync.managedMembers').lean();
         if (before && !before.calendarSync?.managedMembers)
           update.$set['calendarSync.managedMembers'] = before.assignedMusicians || [];
+        const after = update.$set.assignedMusicians || update.assignedMusicians;
+        if (before && Array.isArray(after)) {
+          const departed = retiredBookingMembers(before.assignedMusicians || [], after);
+          if (departed.length) {
+            update.$addToSet ||= {};
+            update.$addToSet['calendarSync.retiredMembers'] = {$each: departed};
+          }
+        }
       }
       for (const [key, value] of Object.entries(calendarSyncRequest())) update.$set[`calendarSync.${key}`] = value;
       this.setUpdate(update);

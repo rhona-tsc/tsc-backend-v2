@@ -14,3 +14,9 @@ test('a pending or uncertain attempt is held instead of issuing another reservat
  const result=await reserveVenueInvitation({campaignId:'venue-test',contactEmail:'venue@example.com',venueId:'venue1'},repo);assert.equal(result.reserved,false);assert.equal(result.delivery.state,'uncertain');
  await assert.rejects(reserveVenueInvitation({campaignId:'bad campaign',contactEmail:'venue@example.com',venueId:'venue1'},repo));
 });
+
+test('venue removal suppresses public history without changing ordinary venue eligibility', async () => {
+  const { isPublicVenue } = await import('../services/locationMatching.js');
+  assert.equal(isPublicVenue({name:'The British Museum', publicListingSuppressed:true}),false);
+  assert.equal(isPublicVenue({name:'The British Museum', publicListingSuppressed:false}),true);
+});
