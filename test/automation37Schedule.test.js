@@ -9,6 +9,10 @@ test('Sarah: reminder is 17 December while the Christmas-adjusted deadline is 23
   assert.equal(automation37SendISO(row),'2026-12-17');
   assert.equal(finalDetailsDueISO(row),'2026-12-23');
 });
+test('an earlier agreed deadline moves the reminder earlier and preserves the standard Christmas window',()=>{
+  assert.equal(automation37SendISO({eventDateISO:'2027-04-23',importMetadata:{clientEventSheetDueDateISO:'2027-03-25'}}),'2027-03-18');
+  assert.equal(automation37SendISO({eventDateISO:'2026-12-31',importMetadata:{clientEventSheetDueDateISO:'2026-12-23'}}),'2026-12-17');
+});
 test('uses the calendar event week for every weekday, including New Year crossover',()=>{
   for(const date of ['2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02','2027-01-03']){
     assert.equal(automation37SendISO({eventDateISO:date}),'2026-12-17',date);
