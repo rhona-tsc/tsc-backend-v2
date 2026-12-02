@@ -1,3 +1,4 @@
+import {savedDetailsRules} from './fixtures/savedDetailsReminderRules.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clientReviewSequence } from '../utils/clientReviewSequence.js';
@@ -32,20 +33,21 @@ test('review plans reference saved standard bodies, preserve booked names and in
   assert.deepEqual(clientReviewSequence({...row,eventType:'60th Birthday Party'}).items.map(i=>i.automationNumber), [13,15,41]);
 });
 
-test('details reminders use exact requested wording, ordinal date, original link and footer', () => {
+test('details reminders use the saved template, ordinal date, original link and footer', () => {
   for (const [number,word] of [[37,'Soon'],[38,'Today']]) {
-    const email=separateDetailsEmail(row,number);
+    const email=separateDetailsEmail(row,number,savedDetailsRules.find(rule=>rule.sourceNumber===number));
     assert.equal(email.subject, `Automated Reminder: Event Sheet and Playlists Due ${word}`);
-    assert.match(email.text, /any between-set playlists\./);
+    assert.match(email.text, /I hope you are doing well\./);
+    assert.doesNotMatch(email.text, /Please check the running order|venue access, contacts/);
     assert.doesNotMatch(email.text, /playlist requests|Payment has a separate deadline|Please keep the sheet updated/);
-    assert.match(email.text, /If you have already completed these details, thank you, and you can disregard this email\./);
-    assert.match(email.text, /Any questions, please don't hesitate to reach out/);
+    assert.match(email.text, /please disregard this email\./);
+    assert.match(email.text, /Warmest wishes,/);
     assert.match(email.html, /href="https:\/\/example.com\/original-sheet"/);
     assert.equal(email.html.split('TSC_Signature_2026').length-1,1);
   }
-  assert.match(separateDetailsEmail(row,37).text, /are due on the 20th of May 2027/);
+  assert.match(separateDetailsEmail(row,37,savedDetailsRules[0]).text, /are due on the 20th of May 2027/);
   for(const [day,ordinal] of [['01','1st'],['02','2nd'],['03','3rd'],['11','11th'],['12','12th'],['13','13th'],['21','21st']]) {
-    assert.ok(separateDetailsEmail({...row,importMetadata:{...row.importMetadata,clientEventSheetDueDateISO:`2027-05-${day}`}},37).text.includes(`on the ${ordinal} of May 2027`));
+    assert.ok(separateDetailsEmail({...row,importMetadata:{...row.importMetadata,clientEventSheetDueDateISO:`2027-05-${day}`}},37,savedDetailsRules[0]).text.includes(`on the ${ordinal} of May 2027`));
   }
 });
 

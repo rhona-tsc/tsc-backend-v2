@@ -232,7 +232,7 @@ export const buildEventDetailsReminderEmail = (row, savedRule) => {
   const rule = prepareEventDetailsReminderRule(savedRule);
   const values = {
     '{{client_first_name}}': clientNames(row),
-    '{{invoice_due_date}}': ordinalDate(finalDueISO(row)),
+    '{{invoice_due_date}}': row.importMetadata?.useSavedClientAutomationWording ? `the ${ordinalEventDate(finalDueISO(row))}` : ordinalDate(finalDueISO(row)),
     '{{client_event_sheet_link}}': publicEventSheetUrl(row),
   };
   const render = value => Object.entries(values).reduce((result, [tag, replacement]) => result.split(tag).join(replacement),
@@ -456,7 +456,7 @@ const buildBalancePaymentEmail = (row, dueToday) => {
  const name=firstName(clientNames(row)) || 'there';
  const due=ordinalDate(balanceDueISO(row));
  const subject=dueToday ? 'Automated Reminder: Balance Payment Due' : 'Automated Reminder: Balance Payment Coming Due';
- const lines=[`Hi ${name},`,`Just a gentle reminder that the balance for your booking is due on ${due}.`,'Please find your invoice attached, including the bank transfer details.','If you have already paid, thank you—please disregard this reminder.',`Your completed event sheet and playlists have a separate deadline of ${ordinalDate(finalDetailsDueISO(row))}.`,`Follow This Link to your Event Sheet: ${publicEventSheetUrl(row)}`,'Any questions, please reply to this email.','Warmest wishes,','Rhona ✨'];
+ const lines=[`Hi ${name},`,`Just a gentle reminder that the balance for your booking is due on ${due}.`,'Please find your invoice attached, including the bank transfer details.','If you have already paid, thank you—please disregard this reminder.','Warmest wishes,','Rhona ✨'];
  return {subject,text:lines.join('\n\n'),html:emailShell(lines.map(emailParagraph).join(''))};
 };
 
@@ -1228,7 +1228,9 @@ export const runClientAutomations = async ({
 
     if (hasSeparateDetailsReminders(row) && !isEncoreBooking(row)) {
       for (const number of [37,38]) {
-        const email=separateDetailsEmail(row,number);
+        const rule=reviewConfig?.rules?.find(candidate=>Number(candidate.sourceNumber)===number);
+        if(!rule || rule.enabled===false){summary.skipped+=1;continue;}
+        const email=separateDetailsEmail(row,number,rule);
         await sendClientAutomation({automationKey:`automation-${number}-event-sheet-playlist`,automationNumber:number,schedule:eventDetailsReminderSchedule(row,number,todayISO),email});
       }
     }
