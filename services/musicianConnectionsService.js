@@ -23,7 +23,9 @@ export function splitBandMemberships(musician, acts) {
     const deputy = members.some(m => (m.deputies || []).some(d => matchesMusician(d, identities)));
     if (!regular && !deputy) continue;
     const key = act.slug || text(act.tscName || act.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || String(act._id);
-    const card = { _id: String(act._id), name: act.tscName || act.name, image: image(act.profileImage) || image(act.images) || image(act.coverImage), href: `/act/${encodeURIComponent(key)}/` };
+    // Gallery originals retain the full group; profile photos may already be
+    // tightly cropped for portrait cards and banners are too wide for these tiles.
+    const card = { _id: String(act._id), name: act.tscName || act.name, image: image(act.images) || image(act.profileImage) || image(act.coverImage), href: `/act/${encodeURIComponent(key)}/` };
     (regular ? regularBands : deputyBands).push(card);
   }
   const unique = list => [...new Map(list.map(a => [a._id, a])).values()].sort((a,b) => a.name.localeCompare(b.name));
