@@ -15,6 +15,7 @@ import { availabilityCalendarContact } from '../services/availabilityCalendarCon
 import { findPriorAvailabilityDecline, assertNoPriorAvailabilityDecline } from '../services/availabilityPriorDeclines.js';
 import { cloudinaryImage } from "../utils/cloudinaryImage.js";
 import AvailabilityModel from "../models/availabilityModel.js";
+import { deliveryProgressFilter } from '../utils/twilioDeliveryProgress.js';
 import { encoreRequestEnquiryScope } from '../services/enquiryAvailabilityTracking.js';
 import { availabilityAttemptFilter, availabilityRequestEnquiryRef, reserveAvailabilityRequest } from '../services/availabilityRequestIdentity.js';
 import Act from "../models/actModel.js";
@@ -4581,7 +4582,7 @@ export const twilioStatus = async (req, res) => {
       /^whatsapp:/i.test(String(value || "")),
     );
 
-    if (sid) {
+    if (sid && deliveryProgressFilter('deliveryStatus', status)) {
       const update = { $set: { deliveryStatus: status } };
 
       if (status === "read") {
@@ -4593,10 +4594,10 @@ export const twilioStatus = async (req, res) => {
         update.$set.deliveryErrorMessage = String(ErrorMessage || "");
       }
 
-      await AvailabilityModel.updateOne({ messageSidOut: sid }, update);
-      await EnquiryMessage.updateOne({ messageSid: sid }, update);
+      await AvailabilityModel.updateOne({ messageSidOut: sid, ...deliveryProgressFilter('deliveryStatus', status) }, update);
+      await EnquiryMessage.updateOne({ messageSid: sid, ...deliveryProgressFilter('deliveryStatus', status) }, update);
       await TwilioMessageDelivery.updateOne(
-        { messageSid: sid },
+        { messageSid: sid, ...deliveryProgressFilter('status', status) },
         {
           $set: {
             status,
