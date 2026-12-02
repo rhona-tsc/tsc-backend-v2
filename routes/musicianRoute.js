@@ -11,6 +11,9 @@ import upload from "../middleware/multer.js";
 import receiveMusicianVideo from '../middleware/musicianVideoUpload.js';
 import agentAuth from "../middleware/agentAuth.js";
 import verifyToken from "../middleware/musicianAuth.js";
+import requireStaffAuth from "../middleware/requireStaffAuth.js";
+import cloudinary from "../config/cloudinary.js";
+import { saveInstagramHighlightImage } from "../services/socialHighlightImageService.js";
 import musicianModel from "../models/musicianModel.js";
 import actModel from "../models/actModel.js";
 import PendingSong from "../models/pendingSongModel.js";
@@ -148,13 +151,14 @@ const sanitizePublicMusician = (doc) => {
     .filter(
       (post) =>
         post?.visible !== false &&
-        (post?.mediaUrl || post?.thumbnailUrl || post?.moderationStatus === "approved"),
+        post?.moderationStatus === "approved" &&
+        (post?.mediaUrl || post?.thumbnailUrl),
     )
     .map((post) => ({
       _id: post?._id,
       title: post?.title || "",
-      mediaUrl: post?.mediaUrl || instagramSnapshotUrl(post?.url),
-      thumbnailUrl: post?.thumbnailUrl || instagramSnapshotUrl(post?.url),
+      mediaUrl: post?.mediaUrl || post?.thumbnailUrl,
+      thumbnailUrl: post?.thumbnailUrl || post?.mediaUrl,
       mediaType: post?.mediaType === "unknown" ? "image" : post?.mediaType || "image",
       platform: post?.platform || (instagramSnapshotUrl(post?.url) ? "instagram" : ""),
       tag: post?.tag || "",
@@ -438,6 +442,29 @@ router.post(
 );
 /* ---------------- Deputy registration ---------------- */
 router.post("/moderation/register-deputy", uploadFields, registerDeputy);
+
+router.post("/moderation/deputy/:id/social-highlights/:postId/approve", requireStaffAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.postId)) return res.status(404).json({ success: false, message: "Highlight not found" });
+    const musician = await musicianModel.findById(req.params.id).select("socialHighlightPostLinks");
+    const post = musician?.socialHighlightPostLinks?.id(req.params.postId);
+    if (!post) return res.status(404).json({ success: false, message: "Highlight not found" });
+    const sourceUrl = post.url;
+    const saved = await saveInstagramHighlightImage(post, {
+      musicianId: musician._id,
+      upload: (bytes, options) => new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(options, (error, result) => error ? reject(error) : resolve(result));
+        stream.end(bytes);
+      }),
+    });
+    const fields = Object.fromEntries(Object.entries(saved).map(([key, value]) => [`socialHighlightPostLinks.$[post].${key}`, value]));
+    const result = await musicianModel.updateOne({ _id: musician._id }, { $set: fields }, { arrayFilters: [{ "post._id": post._id, "post.url": sourceUrl }] });
+    if (!result.modifiedCount) return res.status(409).json({ success: false, message: "This highlight changed. Refresh and review it again." });
+    return res.json({ success: true, post: { ...post.toObject(), ...saved } });
+  } catch (error) {
+    return res.status(400).json({ success: false, message: error.message || "Could not save the highlight image." });
+  }
+});
 
 // Save updates to an existing deputy during moderation (no signature required)
 router.patch("/moderation/deputy/:id/save", verifyToken, async (req, res) => {
