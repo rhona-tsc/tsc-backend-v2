@@ -1,5 +1,9 @@
 import { musicianCancellationNotice } from "../utils/musicianCancellationPolicy.js";
 import { getSectionAttachments } from "../utils/eventSheetAttachments.js";
+import {
+  isSectionAttachmentImage,
+  loadEventSheetAttachmentPreviews,
+} from "../utils/eventSheetAttachmentPreviews.js";
 import musicianAuth from '../middleware/musicianAuth.js';
 import { withdrawMyBooking } from '../controllers/allocationController.js';
 // routes/bookingRoutes.js
@@ -1347,9 +1351,14 @@ const getVenueDocumentsForPdf = (answers = {}) => {
       }]
     : [];
 
-  return [...documents, ...legacyDocument, ...getSectionAttachments(answers).map(document => ({
-    ...document, name: `${document.section}: ${document.name}`,
-  }))]
+  return [
+    ...documents,
+    ...legacyDocument,
+    // These photos live beside their links in the main sheet; don't duplicate them here.
+    ...getSectionAttachments(answers)
+      .filter(document => !isSectionAttachmentImage(document))
+      .map(document => ({ ...document, name: `${document.section}: ${document.name}` })),
+  ]
     .filter((document) => document?.url)
     .filter(
       (document, index, all) =>
@@ -1512,7 +1521,11 @@ export const buildEventSheetPdfBuffer = async (booking, act = null) => {
   const lineupDescription = getLineupDescriptionForPdf(booking, act);
   const bookerPhone = getBookerPhoneForPdf(answers, booking);
   const actImageUrls = getActImageUrlsForPdf(booking, act);
-  const actImageBuffers = (await Promise.all(actImageUrls.map(fetchImageBufferForPdf))).filter(Boolean);
+  const [actImages, attachmentPreviews] = await Promise.all([
+    Promise.all(actImageUrls.map(fetchImageBufferForPdf)),
+    loadEventSheetAttachmentPreviews(answers),
+  ]);
+  const actImageBuffers = actImages.filter(Boolean);
 
   const pageWidth = doc.page.width;
   const left = doc.page.margins.left;
@@ -1878,13 +1891,26 @@ export const buildEventSheetPdfBuffer = async (booking, act = null) => {
 
   const sectionAttachments = getSectionAttachments(answers);
   if (sectionAttachments.length) {
-    sectionTitle("Access, parking & room attachments", 90);
-    for (const attachment of sectionAttachments) {
-      ensureSpace(45);
-      doc.moveDown(0.35).fontSize(10).fillColor(coral).text(
-        `${attachment.section}: ${attachment.name}`,
-        { link: attachment.url, underline: true, width: contentWidth },
+    doc.font("Helvetica-Bold").fontSize(10);
+    const rows = sectionAttachments.map(({ section, name, url }) => {
+      const label = `${section}: ${name}`;
+      const preview = attachmentPreviews.get(url);
+      const size = preview ? fitInside(preview.width, preview.height, contentWidth, 325) : null;
+      const height = doc.heightOfString(label, { width: contentWidth }) + (size ? size.height + 24 : 12);
+      return { label, url, preview, size, height };
+    });
+    sectionTitle("Access, parking & room attachments", Math.max(90, rows[0].height + 55));
+    for (const { label, url, preview, size, height } of rows) {
+      ensureSpace(height);
+      doc.font("Helvetica-Bold").fontSize(10).fillColor(coral).moveDown(0.35).text(
+        label, left, doc.y, { link: url, underline: true, width: contentWidth },
       );
+      if (preview) {
+        const top = doc.y + 7;
+        doc.image(preview.data, left, top, size);
+        doc.link(left, top, size.width, size.height, url);
+        doc.y = top + size.height + 8;
+      }
     }
   }
 
