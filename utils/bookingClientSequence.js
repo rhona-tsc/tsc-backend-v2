@@ -19,7 +19,7 @@ export function separateDetailsEmail(row,number,savedRule){
   const values={'{{client_first_name}}':row.clientFirstNames||'there','{{invoice_due_date}}':`the ${formatted}`,'{{client_event_sheet_link}}':clientEventSheetUrl(row)};
   const text=Object.entries(values).reduce((value,[tag,replacement])=>value.split(tag).join(replacement),renderEventDetailsReminderConditions(rule.body,row,rule));
   if (/\{\{[^}]+\}\}|\{pulse\.[^}]+\}/.test(text)) throw new Error('The saved event-sheet reminder has unresolved fields.');
-  return brandedClientAutomationEmail({subject:`Automated Reminder: Event Sheet and Playlists Due ${today?'Today':'Soon'}`,text});
+  return brandedClientAutomationEmail({subject:rule.templateSourceNumber===40?rule.subject:`Automated Reminder: Event Sheet and Playlists Due ${today?'Today':'Soon'}`,text});
 }
 export function referralEmail(row,rule,actName){
   if(!referralSendISO(row))throw Error('Referral email prerequisites missing');

@@ -22,6 +22,7 @@ import { buildBandSheetShareUrl } from "../utils/bandSheetUrl.js";
 import { finalDetailsDueISO } from "../utils/finalDetailsDueDate.js";
 import { resolveBookedActName } from "../utils/bookingDisplayName.js";
 import {hasUnifiedClientDeadline} from '../utils/clientDeadlinePolicy.js';
+import {hasBookedDJ,selectEventDetailsReminderRule} from '../utils/eventDetailsReminderVariant.js';
 import {withClientUploadLink} from './eventSheetUploadGrantService.js';
 
 export const AUTOMATION_10_KEY = "automation-10-balance-coming-due";
@@ -465,7 +466,7 @@ export const buildUnifiedDeadlineEmail=(row,dueToday)=>{
  const paid=isBalancePaid(row);
  const subject=`Song requests, event sheet and playlists due ${dueToday?'today':due}${paid?'':' — balance payment reminder'}`;
  const lines=[`Hi ${clientNames(row)},`,
-  `Your song suggestions, ${specialRequestLabel(row)}, completed event sheet and playlists are all due ${dueToday?'today':`on ${due}`}.`,
+  `Your song suggestions, ${specialRequestLabel(row)}, completed event sheet${hasBookedDJ(row)?', Advanced DJ Requests and any playlists you would like the DJ to use':' and playlists'} are all due ${dueToday?'today':`on ${due}`}.`,
   paid?'Your balance is recorded as paid—thank you.':`Your outstanding balance is also due on ${due}. Please use the bank details on your invoice.`,
   'Please complete any outstanding items. If you have already submitted your details, thank you; you can disregard that part of this reminder.',
   `Follow This Link to your Event Sheet: ${publicEventSheetUrl(row)}`,
@@ -1228,7 +1229,7 @@ export const runClientAutomations = async ({
 
     if (hasSeparateDetailsReminders(row) && !isEncoreBooking(row)) {
       for (const number of [37,38]) {
-        const rule=reviewConfig?.rules?.find(candidate=>Number(candidate.sourceNumber)===number);
+        const rule=selectEventDetailsReminderRule(row,number,reviewConfig?.rules||[]);
         if(!rule || rule.enabled===false){summary.skipped+=1;continue;}
         const email=separateDetailsEmail(row,number,rule);
         await sendClientAutomation({automationKey:`automation-${number}-event-sheet-playlist`,automationNumber:number,schedule:eventDetailsReminderSchedule(row,number,todayISO),email});
@@ -1243,7 +1244,7 @@ export const runClientAutomations = async ({
 
     if (isEncoreBooking(row)) {
       for (const number of [37, 38]) {
-        const rule = reviewConfig?.rules?.find(candidate => Number(candidate.sourceNumber) === number);
+        const rule = selectEventDetailsReminderRule(row,number,reviewConfig?.rules||[]);
         if (!rule || rule.enabled === false) continue;
         const schedule = eventDetailsReminderSchedule(row, number, todayISO);
         if (!schedule.eligible) { summary.skipped += 1; continue; }
