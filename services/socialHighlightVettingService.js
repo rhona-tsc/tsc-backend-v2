@@ -20,7 +20,9 @@ const instructions = `You check public musician promotional clips for publicatio
 export function parseAssessment(response, duration) {
   if (response?.choices?.[0]?.finish_reason !== 'stop') throw new Error('Video analysis was incomplete');
   const content = response.choices[0].message?.content || '';
-  const value = JSON.parse(content.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+  let value;
+  try { value = JSON.parse(content.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')); }
+  catch { throw new Error('The checker did not return a completed assessment; manual review or recheck required'); }
   if (!value || !['performance','clean','uncertain'].every(k => typeof value[k] === 'boolean') || typeof value.summary !== 'string' || !Array.isArray(value.flags) || value.flags.length > 100) throw new Error('Video analysis returned an invalid result');
   const flags = value.flags.map(f => {
     if (!['contact','name','branding','content','technical','uncertain'].includes(f.type) || typeof f.evidence !== 'string' || !f.evidence.trim() || !Number.isFinite(f.seconds) || f.seconds < 0 || f.seconds > duration + 1) throw new Error('Video analysis evidence was invalid');
@@ -53,7 +55,7 @@ export async function vetHostedHighlight({mediaUrl,musicianId,cloudinary,client}
   const duration=Number(resource.duration),offsets=frameOffsets(duration);
   if (!Number.isFinite(resource.width) || !Number.isFinite(resource.height) || resource.width < 240 || resource.height < 240) throw new Error('Missing audio or a very small video: manual review needed');
   const imageModel=process.env.OPENAI_VIDEO_VISION_MODEL || 'gpt-4.1-mini';
-  const audioModel=process.env.OPENAI_VIDEO_AUDIO_MODEL || 'gpt-audio';
+  const audioModel=process.env.OPENAI_VIDEO_AUDIO_MODEL || 'gpt-audio-1.5';
   const audioUrl=cloudinary.url(publicId,{resource_type:'video',secure:true,format:'mp3',version:resource.version,bit_rate:'64k'});
   const encoded=await audioBytes(audioUrl);
   const assessments=[];
