@@ -1,5 +1,10 @@
 # Telleroo musician payments
 
+**Retired on 3 December 2026.** TSC selected Starling Monday batches instead.
+Telleroo transfer execution now remains disabled regardless of its old environment
+flags. See `starling-monday-payments.md`. The notes below describe the superseded
+integration and are retained for historical reconciliation only.
+
 The Business API integration pays confirmed contractor allocations five London
 calendar days after the event, from 06:00. Client non-payment does not delay it.
 Cancelled gigs and Ewan McIntosh's PAYE earnings are excluded. Ewan's monthly

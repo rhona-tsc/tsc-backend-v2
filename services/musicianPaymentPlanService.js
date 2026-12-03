@@ -1,17 +1,12 @@
 import { DateTime } from 'luxon';
+import { musicianPaymentNotice, mondayAfterGig } from '../utils/musicianPaymentTerms.js';
 
 const clean = value => String(value || '').trim();
 const lower = value => clean(value).toLowerCase();
-const PAYE_IDS = new Set(['6a05f1a00358e40a87adb33d']);
-const PAYE_EMAILS = new Set(['ewanneilmcintosh@gmail.com']);
+import { isPayeMusician } from '../utils/musicianPayrollClassification.js';
+export { isPayeMusician };
 
-// Rhona's payment instruction, 3 December 2026. PAYE is a monthly earnings
-// tally only; this classification must also guard the older Stripe job runner.
-export const isPayeMusician = musician => Boolean(musician &&
-  [musician._id, musician.musicianId, ...(musician.mergedProfileIds || [])].some(id => PAYE_IDS.has(String(id || ''))) || musician &&
-  [musician.email, ...(musician.mergedProfileEmails || [])].some(email => PAYE_EMAILS.has(lower(email))));
-
-export const musicianPaymentRules = Object.freeze({ delayDays: 5, waitForClientPayment: false, cancelledGigsExcluded: true, timezone: 'Europe/London', payeMusicianName: 'Ewan McIntosh' });
+export const musicianPaymentRules = Object.freeze({ provider: 'starling', schedule: 'monday', waitForClientPayment: true, cancelledGigsExcluded: true, timezone: 'Europe/London', payeMusicianName: 'Ewan McIntosh' });
 
 const dateISO = value => {
   const text = value instanceof Date ? value.toISOString().slice(0, 10) : clean(value).slice(0, 10);
@@ -47,7 +42,8 @@ export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplic
   for (const booking of bookings) {
     const eventDate = dateISO(booking.eventDateISO);
     const bookingRef = clean(booking.bookingRef) || String(booking._id);
-    const due = eventDate ? DateTime.fromISO(eventDate, { zone: 'Europe/London' }).plus({ days: 5 }).set({ hour: 6 }) : null;
+    const paymentNotice = musicianPaymentNotice(booking, new Date(asOf));
+    const due = eventDate ? DateTime.fromISO(paymentNotice.plannedMonday || mondayAfterGig(eventDate), { zone: 'Europe/London' }).set({ hour: 6 }) : null;
     const groups = new Map();
     for (const [index, member] of roster(booking).entries()) {
       // Declined/replaced historical candidates never create payment obligations.
@@ -83,22 +79,24 @@ export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplic
       if (!Number.isSafeInteger(amountPence) || !Number.isSafeInteger(expensesPence)) reasons.push('Agreed fee exceeds supported limits');
       const blockedSource = [...new Set(reasons)];
       const paymentIds = new Set([musicianId, ...(musician?.mergedProfileIds || []).map(String)]);
-      const paid = booking.payments?.bandPaymentsSent === true || members.some(m => lower(m.paymentStatus) === 'paid') || (booking.payments?.bandPayments || []).some(p => paymentIds.has(String(p.musicianId)) && Number(p.amount) > 0);
+      const recordedAmount = (booking.payments?.bandPayments || []).filter(p => paymentIds.has(String(p.musicianId))).reduce((sum, p) => sum + (pence(p.amount) || 0), 0);
+      const paid = booking.payments?.bandPaymentsSent === true || members.every(m => lower(m.paymentStatus) === 'paid') || recordedAmount >= amountPence && amountPence > 0;
       const isCancelled = cancelled(booking);
       let state;
       if (isCancelled) state = 'cancelled';
       else if (paye) state = blockedSource.length ? 'paye_review' : 'paye';
       else if (paid) state = 'already_paid';
       else {
+        if (recordedAmount > 0 || members.some(m => lower(m.paymentStatus) === 'paid')) reasons.push('Partial musician payment is recorded — reconcile the remaining fee before exporting');
         if (members.some(m => lower(m.paymentStatus) === 'held')) reasons.push('Payment is manually held');
         if (members.some(m => m.deputyJobId)) reasons.push('Linked deputy job — reconcile its existing payout before moving payment');
         const bank = musician?.bank_account || {};
         if (!/^\d{6}$/.test(bank.sort_code || '') || !/^\d{8}$/.test(bank.account_number || '') || !clean(bank.account_name)) reasons.push('Bank details are incomplete');
         if (!start) reasons.push('Payment activation date has not been set');
         else if (eventDate && eventDate < start) reasons.push('Historic gig — explicit reconciliation required');
-        state = reasons.length ? 'needs_review' : now < due ? 'scheduled' : 'due';
+        state = reasons.length ? 'needs_review' : !paymentNotice.fundsReceived ? 'awaiting_funds' : now < due || eventDate >= today || now.weekday !== 1 ? 'scheduled' : 'due';
       }
-      const entry = { key: `${booking._id}:${musicianId || 'unresolved'}`, bookingId: String(booking._id), bookingRef, musicianId, name, eventDate, dueDate: due?.toISODate() || '', releaseAt: due?.toISO() || '', roles: members.map(m => m.role || m.instrument || 'Unspecified role'), amountPence, expensesPence, feePence: amountPence - expensesPence, clientPaid: clientPaid(booking), treatment: paye ? 'PAYE' : 'Contractor', state, reasons: [...new Set(reasons)] };
+      const entry = { key: `${booking._id}:${musicianId || 'unresolved'}`, bookingId: String(booking._id), bookingRef, musicianId, name, eventDate, dueDate: due?.toISODate() || '', releaseAt: due?.toISO() || '', roles: members.map(m => m.role || m.instrument || 'Unspecified role'), amountPence, expensesPence, feePence: amountPence - expensesPence, clientPaid: paymentNotice.fundsReceived, paymentNotice, treatment: paye ? 'PAYE' : 'Contractor', state, reasons: [...new Set(reasons)] };
       payments.push(entry);
       if (paye && !isCancelled && eventDate) {
         const month = eventDate.slice(0, 7);
@@ -110,5 +108,5 @@ export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplic
       }
     }
   }
-  return { asOf: now.toISO(), rules: musicianPaymentRules, payments: payments.sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.name.localeCompare(b.name)), payroll: [...payroll.values()].sort((a, b) => a.month.localeCompare(b.month)), execution: { enabled: false, reason: 'Telleroo account connection and sandbox verification are required before payments can start.', activationDate: start } };
+  return { asOf: now.toISO(), rules: musicianPaymentRules, payments: payments.sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.name.localeCompare(b.name)), payroll: [...payroll.values()].sort((a, b) => a.month.localeCompare(b.month)), execution: { enabled: false, reason: 'Starling batches require upload and approval in your bank. Downloading a file does not pay anyone.', activationDate: start } };
 }

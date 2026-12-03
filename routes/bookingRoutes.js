@@ -1,4 +1,5 @@
 import { musicianCancellationNotice } from "../utils/musicianCancellationPolicy.js";
+import { musicianPaymentNotice } from '../utils/musicianPaymentTerms.js';
 import { getSectionAttachments } from "../utils/eventSheetAttachments.js";
 import {
   isSectionAttachmentImage,
@@ -218,6 +219,7 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
     ...plain,
     ...(board?._id ? { bookingBoardId: String(board._id) } : {}),
     ...(board?.musicianCancellationPolicy ? { musicianCancellationPolicy: board.musicianCancellationPolicy } : {}),
+    musicianPaymentNotice: musicianPaymentNotice(board || plain),
     ...(board?.paymentInstructions?.paymentMethod === "bank_transfer" ? { balancePaymentMethod: "invoice" } : {}),
     ...(board?.bookingRef ? { bookingRef: board.bookingRef } : {}),
     ...(board?.clientFirstNames || board?.bookerName
@@ -1763,6 +1765,15 @@ export const buildEventSheetPdfBuffer = async (booking, act = null) => {
       });
   });
   doc.y = summaryTop + summaryBoxHeight + 18;
+
+  const payment = booking.musicianPaymentNotice || musicianPaymentNotice(booking);
+  sectionTitle('Payment for musicians', 380);
+  labelValue('Payment arrangement', payment.arrangement);
+  labelValue('Payment schedule', payment.timing);
+  labelValue('Performance funds', payment.fundsStatus);
+  labelValue('Payment terms', payment.terms);
+  labelValue('Agreement status', payment.agreementNote);
+  if (payment.clientExtension) labelValue('Agreed client payment date', payment.clientExtension);
 
   const cancellation = musicianCancellationNotice(booking);
   if (cancellation) {

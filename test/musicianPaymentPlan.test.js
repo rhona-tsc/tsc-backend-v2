@@ -4,20 +4,20 @@ import { buildMusicianPaymentPlan, isPayeMusician } from '../services/musicianPa
 const person = { _id: 'musician-1', firstName: 'Test', lastName: 'Player', email: 'test@example.com', bank_account: { account_name: 'Test Player', sort_code: '123456', account_number: '12345678' } };
 const slot = { musicianId: person._id, roleSlotId: 'guitar', role: 'Guitar', status: 'confirmed', fee: 200, travelFee: 25, totalFee: 225, currency: 'GBP' };
 const booking = { _id: 'board-1', bookingRef: 'REF-1', eventDateISO: '2026-12-03', bookingStatus: 'confirmed', assignedMusicians: [slot], payments: { balancePaymentReceived: false } };
-const plan = (changes = {}) => buildMusicianPaymentPlan({ bookings: [booking], musicians: [person], asOf: '2026-12-08T06:00:00Z', activationDate: '2026-12-03', ...changes });
+const plan = (changes = {}) => buildMusicianPaymentPlan({ bookings: [booking], musicians: [person], asOf: '2026-12-07T06:00:00Z', activationDate: '2026-12-03', ...changes });
 
-test('client non-payment never delays the five-calendar-day contractor schedule', () => {
-  const result = plan();
-  assert.equal(result.payments[0].dueDate, '2026-12-08');
-  assert.equal(result.payments[0].state, 'due');
-  assert.equal(result.payments[0].clientPaid, false);
-  assert.equal(result.payments[0].amountPence, 22500);
-  assert.equal(result.execution.enabled, false);
-  assert.equal(plan({ asOf: '2026-12-08T05:59:59Z' }).payments[0].state, 'scheduled');
+test('Monday runs cover the previous week only once funds reach TSC', () => {
+  const unpaid = plan().payments[0];
+  assert.equal(unpaid.dueDate, '2026-12-07'); assert.equal(unpaid.state, 'awaiting_funds'); assert.equal(unpaid.clientPaid, false);
+  const paidBooking = { ...booking, payments: { balancePaymentReceived: true } };
+  assert.equal(plan({ bookings: [paidBooking] }).payments[0].state, 'due');
+  assert.equal(plan({ bookings: [paidBooking], asOf: '2026-12-07T05:59:59Z' }).payments[0].state, 'scheduled');
+  assert.equal(plan({ bookings: [paidBooking], asOf: '2026-12-08T10:00:00Z' }).payments[0].dueDate, '2026-12-14');
+  assert.equal(unpaid.amountPence, 22500); assert.equal(plan().execution.enabled, false);
 });
-test('London calendar days and the 06:00 run survive month ends, leap years and DST', () => {
-  for (const [date, due, release] of [['2026-03-25', '2026-03-30', '2026-03-30T06:00:00.000+01:00'], ['2028-02-25', '2028-03-01', '2028-03-01T06:00:00.000+00:00']]) {
-    const row = plan({ bookings: [{ ...booking, eventDateISO: date }], activationDate: '2026-01-01' }).payments[0];
+test('London Monday runs survive leap years and daylight saving changes', () => {
+  for (const [date, due, release] of [['2026-03-25', '2026-03-30', '2026-03-30T06:00:00.000+01:00'], ['2028-02-25', '2028-02-28', '2028-02-28T06:00:00.000+00:00']]) {
+    const row = plan({ bookings: [{ ...booking, eventDateISO: date }], activationDate: '2026-01-01', asOf: '2026-01-01T10:00:00Z' }).payments[0];
     assert.equal(row.dueDate, due); assert.equal(row.releaseAt, release);
   }
 });
@@ -44,8 +44,12 @@ test('unknown or unconfirmed fees never enter earned PAYE totals', () => {
   assert.equal(result.payroll[0].earnedFeePence, 0); assert.equal(result.payroll[0].needsReview, 1);
 });
 test('existing payment evidence and linked deputy jobs prevent duplicate payment instructions', () => {
-  for (const update of [{ payments: { bandPaymentsSent: true } }, { payments: { bandPayments: [{ musicianId: person._id, amount: 20 }] } }, { assignedMusicians: [{ ...slot, paymentStatus: 'paid' }] }]) assert.equal(plan({ bookings: [{ ...booking, ...update }] }).payments[0].state, 'already_paid');
+  for (const update of [{ payments: { bandPaymentsSent: true } }, { payments: { bandPayments: [{ musicianId: person._id, amount: 225 }] } }, { assignedMusicians: [{ ...slot, paymentStatus: 'paid' }] }]) assert.equal(plan({ bookings: [{ ...booking, ...update }] }).payments[0].state, 'already_paid');
   assert.match(plan({ bookings: [{ ...booking, assignedMusicians: [{ ...slot, deputyJobId: 'existing-job' }] }] }).payments[0].reasons.join(' '), /Linked deputy job/);
+});
+test('partial musician payments are held for reconciliation rather than paid in full again', () => {
+ const row = plan({bookings:[{...booking,payments:{bandPayments:[{musicianId:person._id,amount:20}]}}]}).payments[0];
+ assert.equal(row.state,'needs_review');assert.match(row.reasons.join(' '),/Partial musician payment/);
 });
 test('duplicate booking rows or duplicate role slots require reconciliation', () => {
   for (const changes of [{ bookings: [booking, { ...booking, _id: 'duplicate' }] }, { duplicateRefs: ['REF-1'] }, { bookings: [{ ...booking, assignedMusicians: [slot, slot] }] }]) assert.ok(plan(changes).payments.every(p => p.state === 'needs_review'));

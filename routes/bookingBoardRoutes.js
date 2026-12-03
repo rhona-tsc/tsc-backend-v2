@@ -3677,6 +3677,7 @@ router.patch("/:id", musicianAuth, async (req, res) => {
   });
   try {
     const rawBody = { ...req.body };
+    if (Object.keys(rawBody).some(key => ['musicianPaymentAgreement', 'clientPaymentAgreement', 'agreedClientPaymentDateISO', 'starlingLegacyClearances'].some(field => key === field || key.startsWith(`${field}.`)))) return res.status(400).json({ success: false, message: 'Use the musician-payment consent workflow to record agreed payment terms.' });
     const cancellationKeys = Object.keys(rawBody).filter(key => key === "musicianCancellationPolicy" || key.startsWith("musicianCancellationPolicy."));
     if (cancellationKeys.length) {
       if (!isTSCAdmin(req.user)) return res.status(403).json({ success: false, message: "Only an administrator can edit musician cancellation terms." });

@@ -9,7 +9,7 @@ import BookingBoardItem from '../models/bookingBoardItem.js';
 const PAYOUT_READY_STATUSES = ["scheduled", "pending"];
 
 export const isAutomaticDeputyPayoutEnabled = (env = process.env) =>
-  normaliseString(env.AUTO_DEPUTY_PAYOUTS_ENABLED).toLowerCase() === "true";
+  normaliseString(env.AUTO_DEPUTY_PAYOUTS_ENABLED).toLowerCase() === 'true';
 
 // Deputy Stripe Connect accounts were onboarded under the TSC platform, so
 // payouts must use that platform's credential.
@@ -386,6 +386,13 @@ const releaseDeputyPayout = async ({
   transporter,
   stripeClient = stripe,
 }) => {
+  if (job.automation?.bookingBoardItemId || job.automation?.bookingRef) {
+    const reason = await cancellationHold(job) || 'starling_monday_batches';
+    job.payoutStatus = reason === 'cancelled_gig' ? 'cancelled' : 'held';
+    job.paymentFailureReason = reason;
+    await job.save();
+    return { success: false, skipped: true, reason, job };
+  }
   const lockedJob = await markJobPendingForPayout(
     job._id,
     job.releaseOn || new Date(),
@@ -424,6 +431,13 @@ const releaseDeputyPayout = async ({
       reason: "missing_stripe_configuration",
       job: lockedJob,
     };
+  }
+
+  if (lockedJob.automation?.bookingBoardItemId || lockedJob.automation?.bookingRef) {
+    lockedJob.payoutStatus = 'held';
+    lockedJob.paymentFailureReason = 'This TSC booking is managed by Starling Monday batches. Reconcile any earlier payout before exporting.';
+    await lockedJob.save();
+    return { success: false, skipped: true, reason: 'starling_monday_batches', job: lockedJob };
   }
 
   const musician = await musicianModel.findById(lockedJob.bookedMusicianId).lean();

@@ -1,3 +1,4 @@
+import { MONDAY_PAYMENT_TERMS } from '../utils/musicianPaymentTerms.js';
 import {runBookingCalendarSync} from '../services/bookingCalendarSync.js';
 import {confirmedBookingAvailabilityWrite} from '../services/manualBookingConfirmation.js';
 import BookingAllocationBoard from '../models/bookingBoardItem.js';
@@ -1463,7 +1464,7 @@ const buildBookingConfirmationPreview = ({ job, musician }) => {
   const payout = getMusicianPayoutSummary(musician);
   const payoutSettingsUrl = getMusicianPayoutSettingsUrl(musician);
 
-  const payoutHtml = payout.hasPayoutDetails
+  const payoutHtml = (job?.automation?.bookingBoardItemId || job?.automation?.bookingRef) ? `<p><strong>Payment</strong><br/>Your agreed fee is ${escapeHtml(feeText)}.</p><p>${escapeHtml(MONDAY_PAYMENT_TERMS)}</p><p>Please review the Payment section of your musician event sheet and confirm any difference from your existing agreement with TSC before performing.</p>` : payout.hasPayoutDetails
     ? `
     <p>
       <strong>Payment</strong><br/>
@@ -1589,7 +1590,7 @@ ${renderDetailRow("Net fee", feeText)}        ${renderDetailListRow("Required in
       : "",
     notes ? `Notes: ${notes}` : "",
     ``,
-    payout.hasPayoutDetails
+    (job?.automation?.bookingBoardItemId || job?.automation?.bookingRef) ? `Your agreed fee is ${feeText}. ${MONDAY_PAYMENT_TERMS} Please review the musician event sheet payment section.` : payout.hasPayoutDetails
       ? `Your net fee for this gig is ${feeText}. Provided your Stripe payout setup remains active, payment can typically be expected 5–7 days after the gig to your connected Stripe account.`
       : `Your net fee for this gig is ${feeText}. We do not currently have an active Stripe payout setup on file for you, so please complete your payout setup now to ensure payment can be processed. Once your Stripe payout setup is complete, payment can typically be expected 5–7 days after the gig: ${payoutSettingsUrl}`,
     `Band contact details:`,
@@ -5676,7 +5677,7 @@ export const twilioInboundDeputyAllocation = async (req, res) => {
                   </ul>
 
                   ${
-                    payout.hasPayoutDetails
+                    (job?.automation?.bookingBoardItemId || job?.automation?.bookingRef) ? `<p><strong>Payment</strong><br/>Your agreed fee is ${escapeHtml(feeText)}.</p><p>${escapeHtml(MONDAY_PAYMENT_TERMS)}</p><p>Please review your musician event sheet payment section and confirm different existing terms with TSC before performing.</p>` : payout.hasPayoutDetails
                       ? `
                         <p>
                           <strong>Payment processing:</strong><br/>

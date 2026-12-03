@@ -69,6 +69,11 @@ const ReviewSchema = new mongoose.Schema(
 
 const PaymentsSchema = new mongoose.Schema(
   {
+    performanceFundsReceived: { type: Boolean, default: false },
+    performanceFundsReceivedAt: Date,
+    performanceFundsReceiptReference: String,
+    performanceFundsReceiptRecordedBy: String,
+    performanceFundsReceiptHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
     balanceInvoiceUrl: { type: String }, // Stripe hosted invoice link
     balancePaymentReceived: { type: Boolean, default: false },
     depositAmount: { type: Number }, // £ deposit expected (from Stripe/cart)
@@ -97,11 +102,12 @@ const PaymentsSchema = new mongoose.Schema(
         sentAt: Date,
         method: {
           type: String,
-          enum: ["bacs", "manual", "stripe_connect", "telleroo", "other"],
+          enum: ["bacs", "manual", "stripe_connect", "telleroo", "starling", "other"],
         },
         transactionId: String,
         providerStatus: String,
         status: String,
+        bankReference: String,
       },
     ],
   },
@@ -312,6 +318,10 @@ const BookingBoardItemSchema = new mongoose.Schema(
     songSuggestionsDueDateISO: { type: String }, // authoritative song/request deadline
 
     paymentTermsVersion: { type: String, default: undefined },
+    musicianPaymentAgreement: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    clientPaymentAgreement: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    starlingLegacyClearances: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    agreedClientPaymentDateISO: { type: String, default: undefined },
     invoiceDueDateISO: { type: String }, // payment due date
     originalBookingTotal: { type: Number, default: undefined },
     grossValue: { type: Number, default: 0 },

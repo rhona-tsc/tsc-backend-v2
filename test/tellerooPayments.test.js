@@ -15,7 +15,7 @@ const response = (body, status = 200) => new Response(JSON.stringify(body), { st
 test('sandbox is the default; production needs its own token, account, activation and an explicit enable flag', () => {
   assert.equal(tellerooConfig({}).mode, 'sandbox'); assert.equal(tellerooConfig({}).enabled, false);
   const env = { TELLEROO_MODE: 'live', TELLEROO_LIVE_API_TOKEN: 'secret', TELLEROO_LIVE_ACCOUNT_ID: accountId, MUSICIAN_PAYMENTS_ACTIVATION_DATE: '2026-12-03', JWT_SECRET: 'hash-secret', TELLEROO_PAYMENTS_ENABLED: 'true', TELLEROO_SANDBOX_VERIFIED: 'true' };
-  assert.equal(tellerooConfig(env).enabled, true);
+  assert.equal(tellerooConfig(env).enabled, false); assert.match(tellerooConfig(env).issues.join(' '), /Starling/);
   assert.equal(tellerooConfig({ ...env, AUTO_DEPUTY_PAYOUTS_ENABLED: 'true' }).enabled, false);
   assert.equal(tellerooConfig({ ...env, TELLEROO_MODE: 'sandbox' }).enabled, false);
   assert.equal(tellerooConfig({ ...env, TELLEROO_MODE: 'https://attacker.example' }).configured, false);

@@ -174,3 +174,13 @@ test('a cancelled authoritative booking blocks a stale confirmed deputy payout',
   const result = await runDeputyPayoutRelease({ allowTransfers: true, stripeClient: { transfers: { create: async () => assert.fail('must not transfer for a cancelled gig') } } });
   assert.equal(result.releasedCount, 0); assert.equal(job.payoutStatus, 'cancelled'); assert.equal(result.results[0].reason, 'cancelled_gig');
 });
+
+test('TSC bookings managed by Starling cannot also release a Stripe transfer', async t => {
+  const originalFind = deputyJobModel.find, originalLock = deputyJobModel.findOneAndUpdate, originalBoard = BookingBoardItem.findById;
+  t.after(() => { deputyJobModel.find = originalFind; deputyJobModel.findOneAndUpdate = originalLock; BookingBoardItem.findById = originalBoard; });
+  const job = { _id: 'starling-job', bookedMusicianId: 'm', automation: { bookingBoardItemId: 'board' }, releaseOn: new Date('2026-01-01'), deputyNetAmount: 200, paymentEvents: [], async save() {} };
+  deputyJobModel.find = async () => [job]; deputyJobModel.findOneAndUpdate = async () => job;
+  BookingBoardItem.findById = () => ({ select: () => ({ lean: async () => ({ bookingStatus: 'confirmed' }) }) });
+  const result = await runDeputyPayoutRelease({ allowTransfers: true, stripeClient: { transfers: { create: async () => assert.fail('must not transfer a Starling-managed fee') } } });
+  assert.equal(result.releasedCount, 0); assert.equal(job.payoutStatus, 'held'); assert.equal(result.results[0].reason, 'starling_monday_batches');
+});

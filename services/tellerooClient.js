@@ -13,6 +13,7 @@ export function tellerooConfig(env = process.env) {
   const fingerprintSecret = env.TELLEROO_BANK_FINGERPRINT_SECRET || env.JWT_SECRET || '';
   const activationDate = String(env.MUSICIAN_PAYMENTS_ACTIVATION_DATE || '');
   const issues = [];
+  issues.push('TSC uses Starling Monday batches; Telleroo execution is retired');
   if (!validMode) issues.push('TELLEROO_MODE must be sandbox or live');
   if (!token) issues.push(`${prefix}_API_TOKEN is missing`);
   if (!uuid(accountId)) issues.push(`${prefix}_ACCOUNT_ID is missing or invalid`);

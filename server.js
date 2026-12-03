@@ -33,6 +33,7 @@ import musicianPaymentPlanRouter from "./routes/musicianPaymentPlanRoute.js";
 import bandPaymentTermsRouter from "./routes/bandPaymentTermsRoute.js";
 import { runBandBalanceUpdates } from './services/bandPaymentWorkflowService.js';
 import { runTellerooPayments } from './services/tellerooPaymentService.js';
+import { prepareStarlingMondayBatch } from './services/starlingBatchService.js';
 import voiceEnquiryRoutes from './routes/voiceEnquiryRoutes.js';
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
@@ -1055,6 +1056,11 @@ cron.schedule('*/15 * * * *', async () => {
 cron.schedule('*/15 * * * *', async () => {
   try { await runTellerooPayments(); }
   catch { console.error('Telleroo payment run needs checking; no unconfirmed payment is retried.'); }
+}, { timezone: 'Europe/London' });
+
+cron.schedule('0 6 * * 1', async () => {
+  try { await prepareStarlingMondayBatch(); }
+  catch { console.error('Starling Monday file needs review. No bank transfer was made.'); }
 }, { timezone: 'Europe/London' });
 
 cron.schedule(

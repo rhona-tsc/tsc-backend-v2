@@ -4,7 +4,7 @@ import musicianAuth from '../middleware/musicianAuth.js';
 import { proposalView, recordBandPaymentVote } from '../services/bandPaymentWorkflowService.js';
 const router = express.Router();
 router.use(musicianAuth);
-const forMusician = (view, id) => ({ _id: view._id, bookingRef: view.bookingRef, eventDate: view.eventDate, originalDueDate: view.originalDueDate, proposedPaymentDate: view.proposedPaymentDate, clientMessage: view.clientMessage, decision: view.decision, ownDecision: view.votes?.[id]?.decision || 'pending' });
+const forMusician = (view, id) => ({ _id: view._id, kind: view.kind, bookingRef: view.bookingRef, eventDate: view.eventDate, originalDueDate: view.originalDueDate, proposedPaymentDate: view.proposedPaymentDate, clientMessage: view.clientMessage, decision: view.decision, ownDecision: view.votes?.[id]?.decision || 'pending' });
 router.get('/:id', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Payment proposal not found.' });
