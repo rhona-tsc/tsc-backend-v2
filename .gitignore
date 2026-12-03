@@ -23,3 +23,5 @@ uploads/
 EOFbackend/.env
 backend/uploads/
 backend/node_modules/
+
+/.social-video-bin/

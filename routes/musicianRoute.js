@@ -1,3 +1,6 @@
+import { mergeSocialHighlightSubmissions } from '../services/socialHighlightSubmission.js';
+import { enqueueSocialHighlight } from '../services/socialHighlightImportWorker.js';
+import { hostedSocialVideo } from '../services/socialHighlightVideoDownload.js';
 import { getMusicianConnections } from '../services/musicianConnectionsService.js';
 import { musicianDirectoryVisibility, canSeeMusicianInDirectory } from '../services/musicianDirectoryVisibility.js';
 import { findMusicianByIdOrSlug } from '../services/musicianIdentityService.js';
@@ -443,6 +446,18 @@ router.post(
 /* ---------------- Deputy registration ---------------- */
 router.post("/moderation/register-deputy", uploadFields, registerDeputy);
 
+router.post("/moderation/deputy/:id/social-highlights/:postId/import", requireStaffAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.postId)) return res.status(404).json({ success: false, message: "Highlight not found" });
+    const musician = await musicianModel.findById(req.params.id).select("socialHighlightPostLinks");
+    const post = musician?.socialHighlightPostLinks?.id(req.params.postId);
+    if (!post) return res.status(404).json({ success: false, message: "Highlight not found" });
+    const job = await enqueueSocialHighlight(musician._id, post, { retry: true });
+    if (!job) return res.status(400).json({ success: false, message: "Use a supported video link that is visible and has not been rejected." });
+    return res.json({ success: true, status: job.status });
+  } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
+});
+
 router.post("/moderation/deputy/:id/social-highlights/:postId/approve", requireStaffAuth, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.postId)) return res.status(404).json({ success: false, message: "Highlight not found" });
@@ -450,7 +465,9 @@ router.post("/moderation/deputy/:id/social-highlights/:postId/approve", requireS
     const post = musician?.socialHighlightPostLinks?.id(req.params.postId);
     if (!post) return res.status(404).json({ success: false, message: "Highlight not found" });
     const sourceUrl = post.url;
-    const saved = await saveInstagramHighlightImage(post, {
+    const saved = hostedSocialVideo(post)
+      ? { moderationStatus: "approved", moderatedAt: new Date() }
+      : await saveInstagramHighlightImage(post, {
       musicianId: musician._id,
       upload: (bytes, options) => new Promise((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(options, (error, result) => error ? reject(error) : resolve(result));
@@ -522,6 +539,9 @@ router.patch("/moderation/deputy/:id/save", verifyToken, async (req, res) => {
       updates.aiTaglineGenerationError = "";
     }
 
+    if (Array.isArray(updates.socialHighlightPostLinks)) {
+      updates.socialHighlightPostLinks = mergeSocialHighlightSubmissions(updates.socialHighlightPostLinks, doc.socialHighlightPostLinks || []);
+    }
     // ✅ Use mongoose setter (casts + marks modified properly)
     doc.set(updates);
 

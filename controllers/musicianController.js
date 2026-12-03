@@ -1,3 +1,4 @@
+import { mergeSocialHighlightSubmissions } from '../services/socialHighlightSubmission.js';
 import { canSeeMusicianInDirectory, musicianDirectoryVisibility } from '../services/musicianDirectoryVisibility.js';
 import { findMusicianByIdOrSlug, resolveMergedMusician } from '../services/musicianIdentityService.js';
 // musicianController.js
@@ -1398,27 +1399,10 @@ const registerDeputy = async (req, res) => {
       }))
       .filter((x) => x.url);
 
-    const socialHighlightPostLinks = parseArrayField(
-      videoInputs.socialHighlightPostLinks,
+    const socialHighlightPostLinks = mergeSocialHighlightSubmissions(
+      parseArrayField(videoInputs.socialHighlightPostLinks, musician.socialHighlightPostLinks || []),
       musician.socialHighlightPostLinks || [],
-    )
-      .map((item) => ({
-        title: String(item?.title || "").trim(),
-        url: String(item?.url || "").trim(),
-        providerMediaId: String(item?.providerMediaId || "").trim(),
-        mediaUrl: String(item?.mediaUrl || "").trim(),
-        thumbnailUrl: String(item?.thumbnailUrl || "").trim(),
-        mediaType: ["image", "video", "embed", "carousel"].includes(
-          String(item?.mediaType || "").toLowerCase(),
-        )
-          ? String(item.mediaType).toLowerCase()
-          : "unknown",
-        platform: String(item?.platform || "").trim(),
-        tag: String(item?.tag || item?.title || "").trim().slice(0, 60),
-        visible: item?.visible !== false,
-        importedAt: item?.importedAt || null,
-      }))
-      .filter((item) => item.url || item.mediaUrl || item.thumbnailUrl);
+    );
     const requestedSocialPreference = String(
       body.socialFeedConnectionPreference ??
         musician.socialFeedConnectionPreference ??

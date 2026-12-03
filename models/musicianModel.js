@@ -179,6 +179,8 @@ lastLoginAt: { type: Date, default: null, index: true },
         // never rendered on the public profile.
         url: { type: String, default: "" },
         providerMediaId: { type: String, default: "" },
+        importStatus: { type: String, enum: ["", "queued", "processing", "ready", "needs_file"], default: "" },
+        importError: { type: String, default: "" },
         mediaUrl: { type: String, default: "" },
         thumbnailUrl: { type: String, default: "" },
         mediaType: {
