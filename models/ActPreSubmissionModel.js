@@ -10,6 +10,23 @@ const ActPreSubmissionSchema = new mongoose.Schema({
   videoLink2: String,
   videoLink3: String,
 
+  videoRevision: {
+    type: new mongoose.Schema({
+      status: { type: String, enum: ['none', 'awaiting', 'received'], default: 'none' },
+      deliveryState: { type: String, enum: ['sending', 'sent', 'failed'] },
+      requestId: String,
+      recipient: String,
+      note: String,
+      requestedAt: Date,
+      receivedAt: Date,
+      requestCount: { type: Number, default: 0 },
+      lastError: String,
+      tokenHash: { type: String, select: false, index: true },
+      expiresAt: { type: Date, select: false },
+    }, { _id: false }),
+    default: undefined,
+  },
+  videoLinkHistory: [{ _id: false, links: [String], replacedAt: Date, requestId: String }],
   extraInfo: String,  // renamed from “why is your act…”
   isBandLeader: Boolean,
   bandLeaderName: String,
