@@ -8,6 +8,7 @@ import twilio from 'twilio';
 import {voiceCallRef, finishVoiceCallReview} from './voiceCallReview.js';
 import {saveVoiceDraft, lookupVoiceBands} from './voiceEnquiryStore.js';
 import {normalizeVoiceDraft} from './incomingEnquiryAssistant.js';
+import {isVoicePromptEcho} from './voiceTranscriptQuality.js';
 import {GUIDED_RECORDING_KEYS} from './voiceGuidedFlow.js';
 import {normalizeBandSearch, VOICE_SEARCH_STYLES} from './voiceBandMatching.js';
 
@@ -37,8 +38,8 @@ export async function extractVoicemailFields(transcript,{client=new OpenAI({apiK
   });}finally{ws.close();}
 }
 export async function transcribeVoicemail(buffer,{client=new OpenAI({apiKey:process.env.OPENAI_VOICE_API_KEY,maxRetries:0,timeout:60000}),filename='message.mp3',mime='audio/mpeg'}={}) {
-  const result=await client.audio.transcriptions.create({model:'gpt-4o-mini-transcribe',file:await toFile(buffer,filename,{type:mime}),language:'en',response_format:'json',prompt:'The Supreme Collective. UK event enquiries, band names, venue names, postcodes, email addresses and phone numbers. Preserve literal spelling; do not invent speech.'});
-  if(!result.text?.trim())throw Error('No usable message transcript');return result.text.trim().slice(0,24000);
+  const result=await client.audio.transcriptions.create({model:'gpt-4o-mini-transcribe',file:await toFile(buffer,filename,{type:mime}),language:'en',response_format:'json'});
+  if(!result.text?.trim() || isVoicePromptEcho(result.text))throw Error('No usable message transcript');return result.text.trim().slice(0,24000);
 }
 
 export function voicemailDraft(transcript,extracted={}) {

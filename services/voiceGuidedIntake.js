@@ -1,3 +1,4 @@
+import {isVoicePromptEcho,usableVoiceTranscript} from './voiceTranscriptQuality.js';
 import mongoose from 'mongoose';
 import twilio from 'twilio';
 import {voiceCallRef,finishVoiceCallReview} from './voiceCallReview.js';
@@ -64,10 +65,10 @@ export async function acceptGuidedConsent(callSid,digit,{collection=calls()}={})
   return readGuidedIntake(callSid,{collection});
 }
 export function guidedTranscript(row){
-  return guidedQuestions(row).filter(q=>row.guided.answers?.[q.key]).map(q=>`${q.label}: ${row.guided.answers[q.key].transcript||'[Answer not transcribed; listen to its recording]'}`).join('\n');
+  return guidedQuestions(row).filter(q=>row.guided.answers?.[q.key]).map(q=>`${q.label}: ${usableVoiceTranscript(row.guided.answers[q.key])||'[No reliable transcript; listen to the recorded answer]'}`).join('\n');
 }
 export function guidedTurns(row){
-  return guidedQuestions(row).flatMap((q,index)=>{const a=row.guided.answers?.[q.key];return a?[{itemId:`guided_prompt_${q.key}`,sequence:index*2+1,role:'assistant',text:q.prompt},{itemId:`guided_answer_${q.key}`,sequence:index*2+2,role:'user',text:a.transcript||'',transcriptionPending:!a.transcript&&!['needs_review','absent'].includes(a.status),transcriptionFailed:['needs_review','absent'].includes(a.status)}]:[];});
+  return guidedQuestions(row).flatMap((q,index)=>{const a=row.guided.answers?.[q.key];return a?[{itemId:`guided_prompt_${q.key}`,sequence:index*2+1,role:'assistant',text:q.prompt},{itemId:`guided_answer_${q.key}`,sequence:index*2+2,role:'user',text:usableVoiceTranscript(a),transcriptionPending:!usableVoiceTranscript(a)&&!['needs_review','absent'].includes(a.status),transcriptionFailed:['needs_review','absent'].includes(a.status)||isVoicePromptEcho(a.transcript)||!!a.transcriptRejected}]:[];});
 }
 export async function processGuidedAnswer(row,key,{collection=calls(),download=downloadTwilioRecording,storeAudio=storeVoiceAudio,loadAudio=readVoiceAudio,removeCopy=removeVoiceProviderCopy,transcribe=transcribeVoicemail}={}){
   const part=row.guided.answers[key],record={...row,recording:part},prefix=`guided.answers.${key}`;
@@ -75,7 +76,8 @@ export async function processGuidedAnswer(row,key,{collection=calls(),download=d
     let audio=part.fileId?await loadAudio(part.fileId):await download(record);
     if(!part.fileId){part.fileId=await storeAudio(`${row._id}:${key}`,audio);await collection.updateOne(liveFilter(row.callSid),{$set:{[`${prefix}.fileId`]:part.fileId}});}
     if(await removeCopy(record))await collection.updateOne(liveFilter(row.callSid),{$set:{[`${prefix}.providerCopyRemoved`]:true}});
-    const text=part.transcript||await transcribe(audio,{filename:`${key}.mp3`});
+    const text=usableVoiceTranscript(part)||await transcribe(audio,{filename:`${key}.mp3`});
+    if(isVoicePromptEcho(text))throw Error('No reliable transcript');
     await collection.updateOne(liveFilter(row.callSid),{$set:{[`${prefix}.transcript`]:text,[`${prefix}.status`]:'stored'}});return true;
   }catch{
     await collection.updateOne(liveFilter(row.callSid),{$set:{[`${prefix}.status`]:(part.attempts||0)>=3?'needs_review':'queued'}});return false;
@@ -84,7 +86,7 @@ export async function processGuidedAnswer(row,key,{collection=calls(),download=d
 // Save literal section answers even if optional model interpretation is unavailable.
 // These simple recognizers never infer a date year, a venue or an email from a name.
 export function literalGuidedFields(row){
-  const text=key=>String(row.guided.answers?.[key]?.transcript||'').trim();
+  const text=key=>usableVoiceTranscript(row.guided.answers?.[key]);
   const name=text('name').replace(/^(?:my (?:full )?name is|this is|it is|it's)\s+/i,'').replace(/[.!]$/,'');
   const phone=text('phone').match(/\+?\d[\d\s()-]{7,22}\d/);const emailText=text('email');
   let email=(emailText.match(/[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i)||[])[0]||'';
@@ -101,12 +103,12 @@ export function literalGuidedFields(row){
 // The contact prompts explicitly ask callers to supply a number/address only if
 // they want that enquiry follow-up. Refusals and uncertainty override supplied details.
 export function guidedContactPreferences(row){
-  const literal=literalGuidedFields(row),answer=key=>String(row.guided.answers?.[key]?.transcript||'').trim();
+  const literal=literalGuidedFields(row),answer=key=>usableVoiceTranscript(row.guided.answers?.[key]);
   const uncertain=text=>/\b(?:not sure|unsure|maybe|possibly|haven't decided)\b/i.test(text);
   const yes=text=>/^(?:yes|yeah|yep|sure|okay|ok|absolutely|that's fine|that is fine)\b/i.test(text)||/\b(?:happy|fine|okay|ok) (?:for|to|with)\b/i.test(text);
   const phone=answer('phone'),email=answer('email');
   const refusal=text=>/^(?:no|nope)\b|\b(?:do not|don't|not happy|rather not|prefer not|not comfortable|not okay)\b/i.test(text);
-  const allAnswers=guidedQuestions(row).map(q=>String(row.guided.answers?.[q.key]?.transcript||'')).join(' \n ');
+  const allAnswers=guidedQuestions(row).map(q=>usableVoiceTranscript(row.guided.answers?.[q.key])).join(' \n ');
   const phoneRevoked=/\b(?:no phone calls|(?:do not|don't) (?:call|phone) (?:me|us)|no (?:phone|telephone) follow[- ]?up)\b/i.test(allAnswers);
   const emailRevoked=/\b(?:no email quotes|(?:do not|don't) email (?:me|us)|(?:do not|don't) send (?:me |us )?(?:quotes by email|email quotes))\b/i.test(allAnswers);
   const phoneNo=phoneRevoked||refusal(phone)||/\bno (?:phone|calls?|callback)|\b(?:email|whats ?app) only\b/i.test(phone);
@@ -120,18 +122,22 @@ export async function finalizeGuidedIntake(row,{collection=calls(),extract=extra
     const literal=literalGuidedFields(row);let interpretationUnavailable=false,extracted=literal;
     // The recording and literal answers are useful on their own; model interpretation is optional.
     await saveDraft(row.callSid,voicemailDraft(transcript,literal));
-    try{if(transcript)extracted={...literal,...await extract(transcript,{additionalInstructions:'This message is a labelled questionnaire. Name, phone, email, event date and event location must come ONLY from their respective labelled answers. Do not use question text as caller facts. Keep specific song requests, DJ add-ons, modern/classic style nuances and any uncertainty in notes. Contact permissions are handled separately by the application; do not infer consent from this transcript.'})};}catch{interpretationUnavailable=true;}
+    try{if(guidedQuestions(row).some(q=>usableVoiceTranscript(row.guided.answers?.[q.key])))extracted={...literal,...await extract(transcript,{additionalInstructions:'This message is a labelled questionnaire. Name, phone, email, event date and event location must come ONLY from their respective labelled answers. Do not use question text as caller facts. Keep specific song requests, DJ add-ons, modern/classic style nuances and any uncertainty in notes. Contact permissions are handled separately by the application; do not infer consent from this transcript.'})};}catch{interpretationUnavailable=true;}
     // Keep exact literal contact values when they are recognizable; never use a different section.
     for(const key of ['clientName','clientPhone','clientEmail'])if(literal[key])extracted[key]=literal[key];
+    // Do not fill band filters when the call ended before either requirements answer.
+    if(row.guided.kind!=='callback'&&!usableVoiceTranscript(row.guided.answers?.preferences)&&!usableVoiceTranscript(row.guided.answers?.extras)){
+      extracted={...extracted,styles:[],mustHaveInstruments:[],preferredSize:'',maxBudget:0,bandNames:[]};
+    }
     const draft=voicemailDraft(transcript,extracted);
-    for(const [key,field] of [['name','clientName'],['phone','clientPhone'],['email','clientEmail'],['event_date','eventDateISO'],['location','address'],['location','postcode']])if(!row.guided.answers?.[key]?.transcript)delete draft[field];
-    const phone=row.guided.answers?.phone?.transcript||'';
+    for(const [key,field] of [['name','clientName'],['phone','clientPhone'],['email','clientEmail'],['event_date','eventDateISO'],['location','address'],['location','postcode'],['location','county']])if(!usableVoiceTranscript(row.guided.answers?.[key]))delete draft[field];
+    const phone=usableVoiceTranscript(row.guided.answers?.phone);
     if(/\buse (?:this|the same|my calling) number\b/i.test(phone)&&/^\+\d{10,15}$/.test(row.caller||''))draft.clientPhone=row.caller;
     const permission=row.guided.version>=2?guidedContactPreferences(row):row.guided.consent;
     if(row.guided.version>=2)await collection.updateOne(liveFilter(row.callSid),{$set:{'guided.consent':permission}});
     if(permission?.emailQuotes&&draft.clientEmail)draft.preferredContactMethod='email';else if(permission?.phoneFollowup&&draft.clientPhone)draft.preferredContactMethod='phone';
-    draft.requirements=[guidedTranscript(row),draft.requirements,permission?`Caller follow-up permission (${permission.method||'keypad'}): email quotes ${guidedPermissionLabel(permission.emailQuotes)}; phone ${guidedPermissionLabel(permission.phoneFollowup)}.`:'Follow-up permission not completed; do not contact until reviewed.'].filter(Boolean).join('; ').slice(0,2000);
-    if(row.guided.kind==='callback'){draft.enquiryTopic='human_callback';draft.callbackReason=row.guided.answers?.callback_reason?.transcript||'';draft.requirements=[draft.requirements,row.guided.answers?.callback_preference?.transcript?`Preferred callback time: ${row.guided.answers.callback_preference.transcript}`:''].filter(Boolean).join('; ').slice(0,2000);}
+    draft.requirements=[usableVoiceTranscript(row.guided.answers?.preferences)&&`Band preferences: ${usableVoiceTranscript(row.guided.answers.preferences)}`,usableVoiceTranscript(row.guided.answers?.extras)&&`Additional requests: ${usableVoiceTranscript(row.guided.answers.extras)}`,permission?`Caller follow-up permission (${permission.method||'keypad'}): email quotes ${guidedPermissionLabel(permission.emailQuotes)}; phone ${guidedPermissionLabel(permission.phoneFollowup)}.`:'Follow-up permission not completed; do not contact until reviewed.'].filter(Boolean).join('; ').slice(0,2000);
+    if(row.guided.kind==='callback'){draft.enquiryTopic='human_callback';draft.callbackReason=usableVoiceTranscript(row.guided.answers?.callback_reason);draft.requirements=[draft.callbackReason&&`Reason for the call: ${draft.callbackReason}`,draft.requirements,usableVoiceTranscript(row.guided.answers?.callback_preference)?`Preferred callback time: ${usableVoiceTranscript(row.guided.answers.callback_preference)}`:''].filter(Boolean).join('; ').slice(0,2000);}
     await saveDraft(row.callSid,draft);
     if(row.guided.kind==='callback'&&row.guided.callback?.selected)await saveAppointment(row.callSid,{...row.guided.callback.selected,testMode:row.testMode!==false,status:row.testMode===false&&row.guided.callback.booking?.status==='booked'?'booked':'proposed',bookingConfirmed:row.testMode===false&&row.guided.callback.booking?.status==='booked',confirmed:row.testMode===false&&row.guided.callback.booking?.status==='booked'});
     await saveConsent(row.callSid,permission?{emailQuotes:permission.emailQuotes,phoneFollowup:permission.phoneFollowup,method:permission.method||'keypad',...(permission.at?{at:permission.at}:{})}:{emailQuotes:false,phoneFollowup:false,method:'not_completed'});
@@ -139,7 +145,7 @@ export async function finalizeGuidedIntake(row,{collection=calls(),extract=extra
     if(row.guided.kind!=='callback'&&!interpretationUnavailable&&extracted.topic==='client_event'&&!criteria.unknown.length&&(criteria.styles.length||criteria.mustHaveInstruments.length||draft.preferredSize||draft.preferredBands)){
       for(const query of extracted.bandNames?.length?extracted.bandNames.slice(0,3):['']){const found=await lookupBands({...criteria,query});suggestions.push(...(found.bands||[]));}suggestions=[...new Map(suggestions.map(b=>[b.actId,b])).values()].slice(0,3);
     }
-    await collection.updateOne(liveFilter(row.callSid),{$set:{turns,transcriptCount:turns.length,transcriptHasGaps:turns.some(t=>t.transcriptionPending||t.transcriptionFailed),'guided.processingStatus':'ready_for_review','guided.interpretationStatus':interpretationUnavailable?'needs_review':'complete',voicemail:{transcript,status:'ready_for_review',suggestedBands:suggestions,missing:['clientName','clientEmail','clientPhone','eventDateISO','address'].filter(k=>!draft[k]),reviewRequired:true,messagesSent:0,...(interpretationUnavailable?{lastError:'Automatic field interpretation is unavailable. Literal answers and original recordings are saved; review them before following up.'}:{})}}});
+    await collection.updateOne(liveFilter(row.callSid),{$set:{turns,transcriptCount:turns.length,transcriptHasGaps:turns.some(t=>t.transcriptionPending||t.transcriptionFailed),'guided.processingStatus':'ready_for_review','guided.interpretationStatus':interpretationUnavailable?'needs_review':'complete',voicemail:{transcript,status:'ready_for_review',suggestedBands:suggestions,missing:(row.guided.kind==='callback'?['clientName','clientPhone','callbackReason']:['clientName','clientEmail','clientPhone','eventDateISO','address']).filter(k=>!draft[k]),reviewRequired:true,messagesSent:0,...(interpretationUnavailable?{lastError:'Automatic field interpretation is unavailable. Literal answers and original recordings are saved; review them before following up.'}:{})}}});
     await finish(row.callSid,{status:row.guided.status==='complete'?'guided_answers_saved':'guided_partial_saved'});return true;
   }catch{
     const exhausted=(row.guided.finalizeAttempts||0)>=3;

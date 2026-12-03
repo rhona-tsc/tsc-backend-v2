@@ -89,7 +89,7 @@ export function publicGuidedReview(row){
 }
 export function publicGuidedRecording(row){
   const parts=guidedQuestions(row).filter(q=>row.guided?.answers?.[q.key]?.fileId&&+new Date(row.expiresAt)>Date.now()).map(q=>({key:q.key,label:q.label,durationSeconds:row.guided.answers[q.key].durationSeconds||0}));
-  return {available:!!parts.length,status:row.guided?.processingStatus||'processing',durationSeconds:parts.reduce((sum,p)=>sum+p.durationSeconds,0),expiresAt:parts.length?row.expiresAt:null,parts};
+  return {available:!!parts.length,status:!parts.length&&!Object.values(row.guided?.answers||{}).some(a=>a.sid)&&row.guided?.status!=='collecting'?'not_recorded':row.guided?.processingStatus||'processing',durationSeconds:parts.reduce((sum,p)=>sum+p.durationSeconds,0),expiresAt:parts.length?row.expiresAt:null,parts};
 }
 
 export const guidedPermissionLabel=value=>value===true?'yes':value===false?'no':'not confirmed';

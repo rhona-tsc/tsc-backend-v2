@@ -100,7 +100,7 @@ test('public call review and playback choices never leak provider IDs or private
  const row={...fresh(),guided:{status:'interrupted',step:1,answers:{name:{sid:record(1),fileId:'private-file',status:'stored',durationSeconds:7}}}};
  const result={guided:publicGuidedReview(row),recording:publicGuidedRecording(row)};
  assert.equal(result.recording.parts[0].key,'name');assert.equal(result.recording.available,true);assert.doesNotMatch(JSON.stringify(result),/private-file|RE000|CAaaaa/);
- const email=managementCallEmail({...row,status:'guided_partial_saved',voicemail:{status:'ready_for_review'}},null);assert.equal(email.to,'hello@thesupremecollective.co.uk');assert.match(email.text,/email quotes not completed/);assert.match(email.text,/Private audio/);
+ const email=managementCallEmail({...row,status:'guided_partial_saved',voicemail:{status:'ready_for_review'}},null);assert.equal(email.to,'hello@thesupremecollective.co.uk');assert.match(email.text,/Email quotes: Not confirmed/);assert.match(email.text,/Private audio/);
 });
 
 test('an empty recorded answer is marked missing and # still moves on without inventing its contents',async()=>{
@@ -147,4 +147,17 @@ test('version two saves earlier contact permissions on complete and interrupted 
  const row={...fresh(),guided:{version:2,status:'interrupted',answers:{phone:{transcript:'Yes, use this number please',status:'stored'},email:{transcript:'No email quotes',status:'stored'}}}},collection=memory(row);let saved,consent;
  await finalizeGuidedIntake(row,{collection,extract:async()=>{throw Error('interpretation unavailable');},saveDraft:async(id,draft)=>{saved=draft;},saveConsent:async(id,value)=>{consent=value;},finish:async()=>{}});
  assert.equal(saved.preferredContactMethod,'phone');assert.equal(saved.clientPhone,'+447700900123');assert.equal(consent.emailQuotes,false);assert.equal(consent.phoneFollowup,true);assert.equal(consent.method,'recorded_contact_answers');assert.equal(collection.row().guided.consent.phoneFollowup,true);
+});
+
+test('a vocabulary hallucination cannot become a name, a band match or permission, even if a stale transcript already exists',async()=>{
+ const echo='The Supreme Collective. UK event enquiries, band names, venue names, postcodes, email addresses and phone numbers. Preserve literal spelling; do not invent speech.';
+ const row={...fresh(),guided:{version:3,status:'interrupted',kind:'enquiry',answers:{name:{transcript:echo,status:'stored',fileId:'private-audio'}}}},collection=memory(row);let saved;
+ await finalizeGuidedIntake(row,{collection,extract:async()=>{throw Error('Must not interpret a vocabulary hint');},saveDraft:async(id,draft)=>{saved=draft;},saveConsent:async()=>{},lookupBands:async()=>{throw Error('Must not match fabricated preferences');},finish:async()=>{}});
+ assert.equal(saved.clientName,undefined);assert.deepEqual(saved.styles,[]);assert.equal(saved.preferredBands,'');assert.equal(collection.row().transcriptHasGaps,true);assert.equal(collection.row().guided.consent.emailQuotes,null);assert.deepEqual(collection.row().voicemail.suggestedBands,[]);
+});
+
+test('a received recording with hallucinated text keeps its private audio but fails transcription for review',async()=>{
+ const row={...fresh(),guided:{answers:{name:{fileId:'private-audio',status:'queued',attempts:3}}}},collection=memory(row);
+ const ok=await processGuidedAnswer(row,'name',{collection,loadAudio:async()=>Buffer.from('audio'),removeCopy:async()=>true,transcribe:async()=> 'UK event enquiries, band names, venue names, postcodes, email addresses and phone numbers'});
+ assert.equal(ok,false);assert.equal(collection.row().guided.answers.name.fileId,'private-audio');assert.equal(collection.row().guided.answers.name.status,'needs_review');assert.equal(collection.row().guided.answers.name.transcript,undefined);
 });

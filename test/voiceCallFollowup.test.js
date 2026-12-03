@@ -75,7 +75,7 @@ test('email and WhatsApp require explicit read-back consent and email is not inv
 
 test('management summaries have one fixed recipient and describe previews and appointment proposals truthfully', () => {
   const email=managementCallEmail({_id:'PHONE-123',startedAt:new Date(),status:'completed',turns:[]},{clientName:'Mary',clientEmail:'mary@example.invalid',preferredContactMethod:'whatsapp',availabilityRequestTest:{requests:[{}]},callAppointment:{label:'Monday 10am'}});
-  assert.equal(email.to,VOICE_MANAGEMENT_EMAIL); assert.equal(email.to,'hello@thesupremecollective.co.uk'); assert.match(email.subject,/AI test call/);assert.match(email.text,/0 sent/);assert.match(email.text,/not booked/);
+  assert.equal(email.to,VOICE_MANAGEMENT_EMAIL); assert.equal(email.to,'hello@thesupremecollective.co.uk'); assert.match(email.subject,/AI test call/);assert.match(email.text,/no customer or musician messages were sent/);assert.match(email.text,/not booked/);
 });
 
 test('modern event flow cannot skip the decision window or band search; an explicit decline permits a saved follow-up', async () => {

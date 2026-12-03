@@ -1,6 +1,8 @@
+import {isVoicePromptEcho} from './voiceTranscriptQuality.js';
+import {renderVoiceCallEmail,buildVoiceCallSummary} from './voiceCallSummary.js';
 import {voiceConnectionConfig} from './voiceEnquiryConnection.js';
 import {liveVoiceBudgetStatus} from './voiceLiveBudget.js';
-import {publicGuidedReview,publicGuidedRecording,guidedPermissionLabel} from './voiceGuidedFlow.js';
+import {publicGuidedReview,publicGuidedRecording} from './voiceGuidedFlow.js';
 import { saveVoiceDraft } from './voiceEnquiryStore.js';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
@@ -81,23 +83,7 @@ export async function readVoiceIntake(callSid,caller){
 }
 
 export function managementCallEmail(call, enquiry) {
-  const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }).format(call.startedAt);
-  const appointmentNote=call.testMode===false?(enquiry?.callAppointment?.status==='booked'?'(booked in the callback calendar)':'(callback request; check calendar status)'):'(test proposal; not booked)';
-  const lines = [
-    call.testMode===false?'AI PHONE ENQUIRY — recorded details require review before quoting or requesting bands.':'AI PHONE PILOT TEST — no musician or customer messages were sent.', `Call: ${date} UK time`, `Reference: ${call._id}`, `Status: ${call.status}`,
-    enquiry?.captureState === 'draft' ? 'UNCONFIRMED DRAFT — details may be incomplete or misheard; review the transcript and confirm before following up.' : '',
-    ['voicemail','guided_enquiry'].includes(call.intent)?`RECORDED MESSAGE — ${(call.recording?.fileId||Object.values(call.guided?.answers||{}).some(a=>a.fileId))?'Private audio is available in the call review for 90 days.':'Recording is not yet available; check the processing status.'}\nCaller ID (unconfirmed): ${call.caller||'Withheld'}\nProcessing: ${call.voicemail?.status||'pending'}\nNo customer emails or musician requests have been sent.`:'',
-    call.intent==='guided_enquiry'?`GUIDED ANSWERS — ${call.guided?.status}. Follow-up permission: email quotes ${call.guided?.consent?guidedPermissionLabel(call.guided.consent.emailQuotes):'not completed'}; phone ${call.guided?.consent?guidedPermissionLabel(call.guided.consent.phoneFollowup):'not completed'}. Listen to each answer in the protected call review; contact details remain unverified.`:'',
-    enquiry?.draftDetails?.sectionProgress ? `Enquiry sections: ${Object.entries(enquiry.draftDetails.sectionProgress.sections||{}).map(([name,status])=>`${name}: ${status}`).join('; ')}` : '',
-    enquiry ? `Name: ${enquiry.clientName || 'Not captured'}\nPhone: ${enquiry.clientPhone || 'Not captured'}\nEmail: ${enquiry.clientEmail || 'Not supplied'}\nPreferred follow-up: ${enquiry.preferredContactMethod || 'Not specified'}\nEvent: ${enquiry.eventDateISO || 'Not captured'}\nVenue: ${enquiry.address || 'Not captured'}\nCounty: ${enquiry.county || 'Needs confirmation'}\nPostcode: ${enquiry.postcode || 'Needs confirmation'}\nBudget: ${enquiry.maxBudget ? `£${enquiry.maxBudget}` : 'Not supplied'}\nHopes to book: ${enquiry.decisionWindow || 'Not supplied'}\nSelected bands: ${(enquiry.selectedBands || []).map(item=>item.name).join(', ') || 'None selected'}\nAvailability previews: ${enquiry.availabilityRequestTest?.requests?.length || 0}; 0 sent\nCallback appointment: ${enquiry.callAppointment?.label || 'None'}${enquiry.callAppointment ? ' '+appointmentNote : ''}\n\n${enquiry.notes || ''}` : 'No confirmed enquiry was saved. Review the transcript for incomplete details.',
-    enquiry?.voicePriceEstimates?.length ? `Website estimates checked (not bookings):\n${enquiry.voicePriceEstimates.map(quote=>`${quote.bandName}, ${quote.performerCount}-piece, ${quote.county}, ${quote.eventDateISO}: £${quote.priceGBP}, calculated travel included`).join('\n')}` : '',
-    `Transcript: ${call.turns?.length || 0} turns${call.transcriptHasGaps ? '; capture gaps need review' : ''}${call.transcriptLimited ? '; capture limit reached' : ''}.`,
-    'Review the call and all prepared band requests before contacting the client:', `https://admin.thesupremecollective.co.uk/enquiry-board?callReview=${call._id}`,
-    call.testMode===false?'Band availability and client quotes require team review; nothing has been sent to bands or customers by this intake.':'No live availability replies are expected in test mode. A prepared preview is not a sent request or a confirmed band.',
-    call.voicemail?.suggestedBands?.length?`Catalogue suggestions for TEAM REVIEW ONLY (not client selections, checked availability or quoted prices): ${call.voicemail.suggestedBands.map(b=>b.name).join(', ')}`:'',
-    call.voicemail?.transcript?`Recorded message transcript (unconfirmed; listen to the audio to check spelling):\n${call.voicemail.transcript}`:'',
-  ];
-  return { to: VOICE_MANAGEMENT_EMAIL, subject: `${call.testMode===false?'[AI call]':'[AI test call]'} ${enquiry?.captureState === 'draft' ? 'Draft enquiry — ' : ''}${enquiry?.clientName || 'Incomplete enquiry'} — ${call._id}`, text: lines.join('\n\n') };
+  return renderVoiceCallEmail(call,enquiry,{to:VOICE_MANAGEMENT_EMAIL});
 }
 export async function finishVoiceCallReview(callSid, { status = 'completed', sendMail } = {}) {
   const id = voiceCallRef(callSid);
@@ -122,14 +108,16 @@ export async function listVoiceCallReviews() {
 export async function readVoiceCallReview(ref) {
   if (!/^PHONE-[A-F\d]{12}$/.test(ref || '')) return null;
   const call = await calls().findOne({ _id: ref, expiresAt: { $gt: new Date() } }, { projection: { callSid: 0 } });
-  const enquiry = await EnquiryBoardItem.findOne({ enquiryRef: ref, marketingSource:{$in:['Phone — AI pilot test','Phone — AI assistant']} }).select('enquiryRef clientName clientEmail clientPhone eventDateISO address county postcode venueConfirmation preferredContactMethod callbackReason enquiryTopic decisionWindow styles preferredSize maxBudget selectedBands availabilityRequestTest callAppointment captureState draftDetails voicePriceEstimates notes createdAt').lean();
+  const enquiry = await EnquiryBoardItem.findOne({ enquiryRef: ref, marketingSource:{$in:['Phone — AI pilot test','Phone — AI assistant']} }).select('enquiryRef clientName clientEmail clientPhone eventDateISO address county postcode venueConfirmation preferredContactMethod callbackReason enquiryTopic decisionWindow styles preferredSize mustHaveInstruments maxBudget selectedBands availabilityRequestTest callAppointment captureState draftDetails voicePriceEstimates notes createdAt').lean();
   if (!call && !enquiry) return null;
   const result = { ...(call || { _id: ref, startedAt: enquiry?.createdAt, status: 'no_transcript', turns: [] }), enquiry };
   if(['voicemail','guided_enquiry'].includes(call?.intent))result.detectedCallerNumber=call.caller||'';
   delete result.caller;
   result.recording={available:!!call?.recording?.fileId,status:call?.recording?.status||'not_recorded',durationSeconds:call?.recording?.durationSeconds||0,expiresAt:call?.recording?.fileId?call.expiresAt:null};
   if(call?.intent==='guided_enquiry'){result.guided=publicGuidedReview(call);result.recording=publicGuidedRecording(call);}
-  result.turns = (result.turns || []).map(turn=>({...turn,recognitionSuspect:!!turn.recognitionSuspect || turn.role==='user' && /UK venue names, band names, full postcodes/i.test(turn.text)}));
+  result.summary=buildVoiceCallSummary(call||result,enquiry);
+  if(isVoicePromptEcho(result.enquiry?.clientName))result.enquiry={...result.enquiry,clientName:''};
+  result.turns = (result.turns || []).map(turn=>({...turn,recognitionSuspect:!!turn.recognitionSuspect || turn.role==='user' && isVoicePromptEcho(turn.text)}));
   result.transcriptHasGaps = !!result.transcriptHasGaps || result.turns.some(turn=>turn.recognitionSuspect);
   return result;
 }
