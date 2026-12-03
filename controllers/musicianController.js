@@ -1405,6 +1405,7 @@ const registerDeputy = async (req, res) => {
       .map((item) => ({
         title: String(item?.title || "").trim(),
         url: String(item?.url || "").trim(),
+        providerMediaId: String(item?.providerMediaId || "").trim(),
         mediaUrl: String(item?.mediaUrl || "").trim(),
         thumbnailUrl: String(item?.thumbnailUrl || "").trim(),
         mediaType: ["image", "video", "embed", "carousel"].includes(

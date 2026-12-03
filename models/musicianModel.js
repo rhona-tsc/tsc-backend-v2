@@ -178,6 +178,7 @@ lastLoginAt: { type: Date, default: null, index: true },
         // The original platform URL is retained for syncing/moderation, but is
         // never rendered on the public profile.
         url: { type: String, default: "" },
+        providerMediaId: { type: String, default: "" },
         mediaUrl: { type: String, default: "" },
         thumbnailUrl: { type: String, default: "" },
         mediaType: {

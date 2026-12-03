@@ -1,27 +1,49 @@
-// Keep image snapshots on our media host: provider CDN URLs can expire.
-export async function buildInstagramHighlights(media, { musicianId, upload }) {
+const sourceKey = value => String(value || '').match(/\/social\/instagram\/([A-Za-z0-9_-]+)(?:\.[a-z0-9]+)?(?:\?|$)/i)?.[1] || '';
+
+const instagramMediaUrl = raw => {
+  const url = new URL(raw);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !/(?:^|\.)(?:cdninstagram\.com|fbcdn\.net)$/.test(url.hostname)) {
+    throw new Error('Instagram returned an unsupported media host');
+  }
+  return url.href;
+};
+
+// Provider URLs expire. Copy the actual media to our host so public playback
+// never needs an Instagram player, session, username or outbound profile link.
+export async function buildInstagramHighlights(media, { musicianId, upload, existingPosts = [] }) {
   const posts = [];
-  for (const item of media) {
-    const isVideo = String(item.media_type).toUpperCase() === "VIDEO";
-    const source = isVideo ? item.thumbnail_url : item.media_url;
+  const items = media.flatMap(item => item.media_type === 'CAROUSEL_ALBUM' && item.children?.data?.length ? item.children.data : [item]);
+  for (const item of items) {
+    const isVideo = String(item.media_type).toUpperCase() === 'VIDEO';
+    const source = item.media_url;
+    // Instagram can omit files it cannot make available. Never substitute a
+    // thumbnail for a video while claiming that the saved item is playable.
     if (!source) continue;
-    const url = new URL(source);
-    if (url.protocol !== "https:" || !/(?:^|\.)(?:cdninstagram\.com|fbcdn\.net)$/.test(url.hostname)) {
-      throw new Error("Instagram returned an unsupported image host");
-    }
-    const image = await upload(source, {
-      resource_type: "image",
-      public_id: `musicians/${musicianId}/social/instagram/${item.id}`,
+    const mediaUrl = instagramMediaUrl(source);
+    if (!/^[A-Za-z0-9_-]+$/.test(String(item.id || ''))) throw new Error('Instagram returned an invalid media identifier');
+    const id = String(item.id);
+    const previous = existingPosts.find(post => String(post.providerMediaId || sourceKey(post.mediaUrl)) === id);
+    const saved = await upload(mediaUrl, {
+      resource_type: isVideo ? 'video' : 'image',
+      public_id: `musicians/${musicianId}/social/instagram/${id}`,
       overwrite: true,
+      ...(isVideo ? { format: 'mp4', timeout: 120000 } : {}),
     });
-    if (!image.secure_url) throw new Error("Instagram image could not be saved");
+    if (!saved?.secure_url) throw new Error(`Instagram ${isVideo ? 'video' : 'image'} could not be saved`);
+    // A Cloudinary still from the saved video also stays on our media host.
+    const thumbnailUrl = isVideo
+      ? saved.secure_url.replace('/video/upload/', '/video/upload/so_0/').replace(/\.[a-z0-9]+(?:\?.*)?$/i, '.jpg')
+      : saved.secure_url;
+    const now = new Date();
     posts.push({
-      title: "", tag: "Performance highlight", url: "",
-      mediaUrl: image.secure_url, thumbnailUrl: image.secure_url,
-      mediaType: "image", platform: "instagram", visible: true,
-      importedAt: new Date(), moderationStatus: "approved", moderatedAt: new Date(),
+      ...(previous?._id ? { _id: previous._id } : {}),
+      title: previous?.title || '', tag: previous?.tag || 'Performance highlight', url: previous?.url || '',
+      providerMediaId: id,
+      mediaUrl: saved.secure_url, thumbnailUrl,
+      mediaType: isVideo ? 'video' : 'image', platform: 'instagram', visible: previous?.visible !== false,
+      importedAt: now, moderationStatus: previous?.moderationStatus || 'approved', moderatedAt: previous?.moderatedAt || now,
     });
   }
-  if (media.length && !posts.length) throw new Error("Instagram returned no importable photos or video thumbnails");
+  if (media.length && !posts.length) throw new Error('Instagram returned no importable photos or videos. Reconnect Instagram or supply the original video file.');
   return posts;
 }

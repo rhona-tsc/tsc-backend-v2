@@ -317,12 +317,13 @@ router.post("/:provider/sync", musicianAuth, async (req, res) => {
       const token = decryptSocialToken(connection?.accessTokenEncrypted);
       if (!token || !connection?.accountId) throw new Error("Instagram is not connected to an eligible Facebook Page");
       const url = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/${connection.accountId}/media`);
-      url.searchParams.set("fields", "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp");
+      url.searchParams.set("fields", "id,media_type,media_url,thumbnail_url,children{id,media_type,media_url,thumbnail_url}");
       url.searchParams.set("limit", "12");
       url.searchParams.set("access_token", token);
       const data = await getJson(url);
       posts = await buildInstagramHighlights(data.data || [], {
         musicianId: req.userId,
+        existingPosts: musician.socialHighlightPostLinks || [],
         upload: (source, options) => cloudinary.uploader.upload(source, options),
       });
     }
