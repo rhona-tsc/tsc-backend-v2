@@ -1,3 +1,4 @@
+import { enqueueHighlightVetting } from '../services/socialHighlightVettingWorker.js';
 import { mergeSocialHighlightSubmissions } from '../services/socialHighlightSubmission.js';
 import { enqueueSocialHighlight } from '../services/socialHighlightImportWorker.js';
 import { hostedSocialVideo } from '../services/socialHighlightVideoDownload.js';
@@ -454,6 +455,18 @@ router.post("/moderation/deputy/:id/social-highlights/:postId/import", requireSt
     if (!post) return res.status(404).json({ success: false, message: "Highlight not found" });
     const job = await enqueueSocialHighlight(musician._id, post, { retry: true });
     if (!job) return res.status(400).json({ success: false, message: "Use a supported video link that is visible and has not been rejected." });
+    return res.json({ success: true, status: job.status });
+  } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
+});
+
+router.post("/moderation/deputy/:id/social-highlights/:postId/vet", requireStaffAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.postId)) return res.status(404).json({ success: false, message: "Highlight not found" });
+    const musician = await musicianModel.findById(req.params.id).select("socialHighlightPostLinks profileDeletedAt privateTestProfile");
+    if (!musician || musician.profileDeletedAt || musician.privateTestProfile) return res.status(404).json({ success: false, message: "Highlight not found" });
+    const post = musician.socialHighlightPostLinks.id(req.params.postId);
+    const job = await enqueueHighlightVetting(musician._id, post, { retry: true });
+    if (!job) return res.status(400).json({ success: false, message: "Only visible, pending hosted videos can be automatically checked." });
     return res.json({ success: true, status: job.status });
   } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
 });

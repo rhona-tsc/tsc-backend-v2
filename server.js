@@ -1,3 +1,4 @@
+import { startHighlightVettingWorker } from './services/socialHighlightVettingWorker.js';
 import { startSocialHighlightImportWorker } from './services/socialHighlightImportWorker.js';
 import {runBookingCalendarSync} from './services/bookingCalendarSync.js';
 import {runBookingMusicianHandovers} from './services/bookingMusicianHandovers.js';
@@ -643,6 +644,7 @@ app.use(voiceIvrRoutes);
 connectDB()
   .then(async () => {
     startSocialHighlightImportWorker();
+    startHighlightVettingWorker();
     startVoiceVoicemailWorker();
     startGuidedVoiceWorker();
     runMasterSupplierPricingSync().catch(error => console.error('Master pricing worker unavailable:', error.message));

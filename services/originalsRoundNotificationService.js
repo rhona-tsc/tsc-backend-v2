@@ -29,14 +29,14 @@ export const buildOriginalAgreementReviewEmail = ({ project, reservation, firstN
   const url = `${String(process.env.ADMIN_FRONTEND_URL || 'https://admin.thesupremecollective.co.uk').replace(/\/$/, '')}/originals/${project._id}#project-roles`;
   return buildOriginalsEmail({
     subject: `${reservation.roleName} round is open — review your reservation agreement`, heading: 'Review your reservation agreement', firstName,
-    paragraphs: [`The ${reservation.roleName} round for “${project.title}” is open. Please review and accept the current reservation agreement in the project workspace before your advance place can become a recording reservation. Your 24-hour recording countdown has not started.`],
-    buttonUrl: url, buttonLabel: 'Review your reservation agreement', afterButton: ['If you cannot take part, release your advance place in the workspace.'],
+    paragraphs: [`The ${reservation.roleName} round for “${project.title}” is open. Please review and accept the current reservation agreement in the project workspace to request an available recording place. Until then, no place is held for you. Your 24-hour recording countdown has not started.`],
+    buttonUrl: url, buttonLabel: 'Review your reservation agreement', afterButton: ['Places are first come, first served after the current agreement is accepted. If you cannot take part, you can withdraw your interest in the workspace.'],
   });
 };
 
 export async function runOriginalRoundNotifications({ emailSender = sendEmail, now = new Date(), limit = 50 } = {}) {
   if (!isOriginalsEnabled()) return;
-  const projectIds = (await Future.aggregate([{ $match: { $or: [{ state: 'waiting' }, { state: 'activated', activeReservationId: null }] } }, { $group: { _id: '$projectId' } }])).map(item => item._id);
+  const projectIds = (await Future.aggregate([{ $match: { $or: [{ state: { $in: ['waiting', 'awaiting_agreement'] } }, { state: 'activated', activeReservationId: null }] } }, { $group: { _id: '$projectId' } }])).map(item => item._id);
   for (const projectId of projectIds) {
     const project = await Project.findById(projectId).lean();
     const round = project?.currentRoundId && await Round.findById(project.currentRoundId).lean();
@@ -63,7 +63,7 @@ export async function runOriginalRoundNotifications({ emailSender = sendEmail, n
       let eligible = reservation && project && recipient?.email && String(reservation.projectId) === String(project._id) && String(reservation.musicianId) === String(job.recipientMusicianId) && !['cancelled','archived','paused','approved_master'].includes(project.state);
       if (eligible && review) {
         const round = await Round.findById(job.payload.roundId).lean();
-        eligible = reservation.state === 'waiting' && String(project.currentRoundId) === String(job.payload.roundId) && round && ['open','reopened'].includes(round.state) && !isOriginalRoundExpired(round, now) && eligibleRoundRoles(round).some(role => roleKey(role) === roleKey(reservation.roleName)) && getOriginalAgreement(originalAgreementType(round)).textHash === job.payload.textHash;
+        eligible = ['waiting', 'awaiting_agreement'].includes(reservation.state) && String(project.currentRoundId) === String(job.payload.roundId) && round && ['open','reopened'].includes(round.state) && !isOriginalRoundExpired(round, now) && eligibleRoundRoles(round).some(role => roleKey(role) === roleKey(reservation.roleName)) && getOriginalAgreement(originalAgreementType(round)).textHash === job.payload.textHash;
         if (eligible) {
           try { await requireCurrentOriginalAgreement({ agreementAcceptanceId: reservation.agreementAcceptanceId, projectId: project._id, musicianId: reservation.musicianId, roleName: reservation.roleName, type: originalAgreementType(round) }); eligible = false; }
           catch (error) { if (error.code !== 'ORIGINALS_AGREEMENT_REQUIRED') throw error; }

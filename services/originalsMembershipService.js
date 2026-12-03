@@ -29,7 +29,7 @@ export function originalParticipation(snapshot, musicianId, now = new Date()) {
   const accepted = mine.some(retained);
   const awaiting = mine.some(item => ['submitted', 'retraction_requested'].includes(item.state) && inCurrent(item) && !blockedRoles.includes(roleKey(item.roleName)));
   const active = bookings.some(item => item.state === 'active' && new Date(item.expiresAt) > now && inCurrent(item) && !blockedRoles.includes(roleKey(item.roleName)) && !mine.some(sub => key(sub.reservationId) === key(item._id) && failed(sub)));
-  const waiting = futureReservations.some(item => key(item.musicianId) === id && item.state === "waiting" && !blockedRoles.includes(roleKey(item.roleName)));
+  const waiting = futureReservations.some(item => key(item.musicianId) === id && ['waiting', 'awaiting_agreement'].includes(item.state) && !blockedRoles.includes(roleKey(item.roleName)));
   const owner = key(project.ownerId) === id;
   return {
     canAccess: owner || accepted || awaiting || active || waiting || validInvitations.some(invite => invitedFor(invite.roleName)) || !losses.length,
@@ -46,7 +46,7 @@ export async function loadOriginalMembership(project, session) {
     read(Reservation.find({ projectId }).select('_id musicianId roundId roleName state expiresAt anonymous creditName createdAt updatedAt')),
     read(Submission.find({ projectId }).select('musicianId roundId reservationId roleName state selectionMode decidedAt createdAt updatedAt')),
     read(Invitation.find({ projectId }).select('invitedMusicianId roundId roleName state expiresAt createdAt')),
-    read(Future.find({ projectId, state: 'waiting' }).select('musicianId roleName state')),
+    read(Future.find({ projectId, state: { $in: ['waiting', 'awaiting_agreement'] } }).select('musicianId roleName state')),
   ]);
   return { project, rounds, reservations, submissions, invitations, futureReservations };
 }

@@ -181,6 +181,8 @@ lastLoginAt: { type: Date, default: null, index: true },
         providerMediaId: { type: String, default: "" },
         importStatus: { type: String, enum: ["", "queued", "processing", "ready", "needs_file"], default: "" },
         importError: { type: String, default: "" },
+        // Private review evidence; the public serializer explicitly omits it.
+        vetting: { type: mongoose.Schema.Types.Mixed, default: null },
         mediaUrl: { type: String, default: "" },
         thumbnailUrl: { type: String, default: "" },
         mediaType: {

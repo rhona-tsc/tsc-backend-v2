@@ -49,6 +49,7 @@ export function mergeSocialHighlightSubmissions(submitted, previous = []) {
         importStatus: "",
         importError: "",
         importedAt: null,
+        vetting: null,
         moderationStatus: "pending",
         moderatedAt: null,
       });

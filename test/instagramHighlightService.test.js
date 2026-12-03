@@ -10,6 +10,7 @@ test('copies actual videos and photos as stable hosted media, without outbound p
  assert.equal(calls[1].source,item.media_url);assert.equal(calls[1].options.resource_type,'video');assert.equal(calls[1].options.format,'mp4');
  assert.equal(posts[1].thumbnailUrl,'https://res.cloudinary.com/test/video/upload/so_0/v1/musicians/musician/social/instagram/reel.jpg');
  assert.equal(posts[1].url,'');assert.equal(posts[1].providerMediaId,'reel');
+ assert.equal(posts[1].moderationStatus,'pending');assert.equal(posts[1].moderatedAt,null);assert.equal(posts[0].moderationStatus,'approved');
 });
 test('hidden and reviewed items retain their identity and moderation choice after refresh',async()=>{
  const posts=await buildInstagramHighlights([item],{musicianId:'m',upload:uploaded,existingPosts:[{_id:'same',mediaUrl:'https://res.cloudinary.com/test/image/upload/v1/musicians/m/social/instagram/reel.jpg',visible:false,moderationStatus:'rejected',title:'Saved title'}]});

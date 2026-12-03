@@ -12,9 +12,9 @@ export async function addOriginalReservedPlaces({ roles = [], project, reservati
   const terms = getOriginalAgreement();
   const places = new Map();
   for (const place of futureReservations) {
-    if (!['waiting', 'activated'].includes(place.state) || (place.state === 'activated' && place.activeReservationId)) continue;
+    if (!['waiting', 'awaiting_agreement', 'activated'].includes(place.state) || (place.state === 'activated' && place.activeReservationId)) continue;
     places.set(`${roleKey(place.roleName)}:${id(place.musicianId)}`, {
-      ...place, status: !place.agreementAcceptanceId || place.agreementVersion !== terms.version || place.agreementTextHash !== terms.textHash ? 'awaiting_agreement' : 'advance', expectedBy: null,
+      ...place, status: place.state === 'awaiting_agreement' || !place.agreementAcceptanceId || place.agreementVersion !== terms.version || place.agreementTextHash !== terms.textHash ? 'awaiting_agreement' : 'advance', expectedBy: null,
     });
   }
   for (const place of reservations) {
