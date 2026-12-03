@@ -108,6 +108,23 @@ const musicianSchema = new mongoose.Schema(
     aiBioModel: { type: String, default: "" },
     aiBioGenerationError: { type: String, default: "" },
     bio: { type: String },
+    actPreSubmissionImports: {
+      type: [new mongoose.Schema({
+        submissionId: mongoose.Schema.Types.ObjectId,
+        sourceHash: String,
+        actName: String,
+        notes: String,
+        videoLinks: [String],
+        submittedBy: String,
+        submittedEmail: String,
+        bandLeaderName: String,
+        bandLeaderEmail: String,
+        submittedAt: Date,
+        importedAt: Date,
+      }, { _id: false })],
+      default: undefined,
+      select: false,
+    },
  // ✅ recommended: normalize in controllers, but adding index helps
     email: { type: String, index: true },
         firstName: { type: String },

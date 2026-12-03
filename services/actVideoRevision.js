@@ -128,7 +128,7 @@ export function createActVideoRevisionService({ model = ActPreSubmission, mailer
     const time = now();
     const updated = await model.findOneAndUpdate({ ...filter, 'videoRevision.requestId': row.videoRevision.requestId }, {
       $set: { videoLink1: links[0], videoLink2: links[1] || '', videoLink3: links[2] || '', 'videoRevision.status': 'received', 'videoRevision.receivedAt': time },
-      $unset: { 'videoRevision.tokenHash': '', 'videoRevision.expiresAt': '' },
+      $unset: { 'videoRevision.tokenHash': '', 'videoRevision.expiresAt': '', musicianTransfer: '' },
       $push: { videoLinkHistory: { links: oldLinks, replacedAt: time, requestId: row.videoRevision.requestId } },
     }, { new: true, runValidators: true });
     if (!updated) fail('This request has already been completed or closed. Please reply to the email for help.', 410);

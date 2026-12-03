@@ -1,3 +1,4 @@
+import { createActMusicianTransferRouter } from "./actMusicianTransferRoutes.js";
 import { createActVideoRevisionRouter } from "./actVideoRevisionRoutes.js";
 // routes/actPreSubmissionRoutes.js
 import express from "express";
@@ -20,6 +21,7 @@ import requireAdminDashboard from "../middleware/requireAdminDashboard.js";
 const router = express.Router();
 
 router.use(createActVideoRevisionRouter());
+router.use(createActMusicianTransferRouter());
 
 // musician submits
 router.post("/submit", submitActPreSubmission);

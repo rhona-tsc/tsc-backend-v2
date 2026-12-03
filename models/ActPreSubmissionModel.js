@@ -27,6 +27,13 @@ const ActPreSubmissionSchema = new mongoose.Schema({
     default: undefined,
   },
   videoLinkHistory: [{ _id: false, links: [String], replacedAt: Date, requestId: String }],
+  musicianTransfer: {
+    musicianId: mongoose.Schema.Types.ObjectId,
+    checkedAt: Date,
+    sourceHash: String,
+    addedVideoCount: Number,
+    biographyCopied: Boolean,
+  },
   extraInfo: String,  // renamed from “why is your act…”
   isBandLeader: Boolean,
   bandLeaderName: String,

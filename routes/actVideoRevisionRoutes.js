@@ -14,7 +14,7 @@ export function createActVideoRevisionRouter({ service = createActVideoRevisionS
       return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'The request could not be completed. Please try again.' });
     }
   };
-  router.get('/video-revision-capabilities', adminAuth, (_req, res) => res.json({ success: true, videoRevisions: true }));
+  router.get('/video-revision-capabilities', adminAuth, (_req, res) => res.json({ success: true, videoRevisions: true, musicianTransfers: true }));
   router.post('/video-revision-preview/:id', adminAuth, handler(req => service.preview(req.params.id, req.body?.note)));
   router.post('/request-video-revision/:id', adminAuth, handler(req => service.request(req.params.id, req.body || {})));
   // The private, expiring link can update video links only; it cannot approve an act.
