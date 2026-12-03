@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { DateTime } from 'luxon';
 import { buildMusicianPaymentPlan } from '../services/musicianPaymentPlanService.js';
+import { createPaymentTermsProposal, invitePaymentTermsParticipants, proposalView, runBandBalanceUpdates } from '../services/bandPaymentWorkflowService.js';
 
 const router = express.Router();
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -13,7 +14,7 @@ router.get('/', async (req, res) => {
     if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Choose a valid month.' });
     const start = DateTime.fromISO(`${month}-01`, { zone: 'Europe/London' });
     if (!start.isValid) return res.status(400).json({ message: 'Choose a valid month.' });
-    const bookings = await mongoose.connection.collection('bookingboarditems').find({ eventDateISO: { $gte: start.toISODate(), $lte: start.endOf('month').toISODate() } }).project({ bookingRef: 1, eventDateISO: 1, status: 1, bookingStatus: 1, cancelled: 1, cancelledAt: 1, assignedMusicians: 1, 'bookingDetails.assignedMusicians': 1, payments: 1 }).maxTimeMS(10000).limit(2000).toArray();
+    const bookings = await mongoose.connection.collection('bookingboarditems').find({ eventDateISO: { $gte: start.toISODate(), $lte: start.endOf('month').toISODate() } }).project({ bookingRef: 1, eventDateISO: 1, invoiceDueDateISO: 1, bandSize: 1, lineupSlots: 1, status: 1, bookingStatus: 1, cancelled: 1, cancelledAt: 1, cancellation: 1, balancePaid: 1, balancePaymentReceived: 1, invoicePaid: 1, assignedMusicians: 1, 'bookingDetails.assignedMusicians': 1, payments: 1 }).maxTimeMS(10000).limit(2000).toArray();
     const members = bookings.flatMap(b => b.assignedMusicians?.length ? b.assignedMusicians : b.bookingDetails?.assignedMusicians || []);
     const ids = [...new Set(members.map(m => String(m.musicianId || '')).filter(id => mongoose.isValidObjectId(id)))].map(id => new mongoose.Types.ObjectId(id));
     const emails = [...new Set(members.map(m => String(m.email || '').trim().toLowerCase()).filter(Boolean))];
@@ -21,12 +22,40 @@ router.get('/', async (req, res) => {
     const musicians = await mongoose.connection.collection('musicians').find(query).project({ firstName: 1, lastName: 1, email: 1, mergedProfileIds: 1, mergedProfileEmails: 1, mergedIntoMusicianId: 1, privateTestProfile: 1, profileDeletedAt: 1, bank_account: 1 }).maxTimeMS(10000).toArray();
     const refs = bookings.map(b => b.bookingRef).filter(Boolean);
     const duplicates = refs.length ? await mongoose.connection.collection('bookingboarditems').aggregate([{ $match: { bookingRef: { $in: refs } } }, { $group: { _id: '$bookingRef', count: { $sum: 1 } } }, { $match: { count: { $gt: 1 } } }], { maxTimeMS: 10000 }).toArray() : [];
-    const result = buildMusicianPaymentPlan({ bookings, musicians, duplicateRefs: duplicates.map(d => d._id), activationDate: process.env.MUSICIAN_PAYMENTS_ACTIVATION_DATE || '', warningHours: Number(process.env.BAND_UNPAID_BALANCE_NOTICE_HOURS) || 48 });
+    const result = buildMusicianPaymentPlan({ bookings, musicians, duplicateRefs: duplicates.map(d => d._id), activationDate: process.env.MUSICIAN_PAYMENTS_ACTIVATION_DATE || '' });
+    const notices = await runBandBalanceUpdates({ preview: true });
+    const proposals = await mongoose.connection.db.collection('bandpaymentproposals').find({ bookingId: { $in: bookings.map(b => b._id) } }).sort({ createdAt: -1 }).limit(100).toArray();
+    const bookingIds = new Set(bookings.map(b => String(b._id)));
     res.set('Cache-Control', 'private, no-store');
-    return res.json({ ...result, month, noticeTimingConfirmed: Boolean(process.env.BAND_UNPAID_BALANCE_NOTICE_HOURS) });
+    return res.json({ ...result, notices: (notices.results || []).filter(n => bookingIds.has(n.bookingId)), noticesEnabled: notices.enabled === true, proposals: await Promise.all(proposals.map(proposalView)), month, noticeTimingConfirmed: true, bookings: bookings.map(b => ({ _id: String(b._id), bookingRef: b.bookingRef, eventDate: b.eventDateISO, invoiceDueDate: b.invoiceDueDateISO })) });
   } catch (error) {
     console.error('Could not build musician payment plan:', error.message);
     return res.status(500).json({ message: 'Could not load the musician payment plan.' });
   }
+});
+router.put('/notifications', async (req, res) => {
+  try {
+  if (typeof req.body.enabled !== 'boolean') return res.status(400).json({ message: 'Choose whether band balance notices are enabled.' });
+  await mongoose.connection.db.collection('bandpaymentsettings').updateOne({ _id: 'balance-notices' }, { $set: { enabled: req.body.enabled, cadence: 'overdue-weekly-daily-final-week-paid', updatedAt: new Date(), updatedBy: req.user.email } }, { upsert: true });
+  return res.json({ enabled: req.body.enabled });
+  } catch { return res.status(500).json({ message: 'Could not update band notifications.' }); }
+});
+router.post('/proposals', async (req, res) => {
+  try { return res.json(await createPaymentTermsProposal({ ...req.body, createdBy: req.user.email })); }
+  catch (error) { return res.status(400).json({ message: error.message }); }
+});
+router.post('/proposals/:id/invite', async (req, res) => {
+  try { return res.json({ results: await invitePaymentTermsParticipants(req.params.id) }); }
+  catch (error) { return res.status(400).json({ message: error.message }); }
+});
+router.get('/proposals/:id/client-draft', async (req, res) => {
+  try {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Proposal not found.' });
+  const proposal = await mongoose.connection.db.collection('bandpaymentproposals').findOne({ _id: new mongoose.Types.ObjectId(req.params.id) });
+  if (!proposal) return res.status(404).json({ message: 'Proposal not found.' });
+  const view = await proposalView(proposal);
+  if (!view.clientDraft) return res.status(409).json({ message: 'Every band member must decide before an acceptance can be prepared. Any refusal blocks acceptance.' });
+  return res.json({ decision: view.decision, draft: view.clientDraft });
+  } catch { return res.status(500).json({ message: 'Could not prepare the client reply.' }); }
 });
 export default router;

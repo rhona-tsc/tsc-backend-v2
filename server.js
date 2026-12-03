@@ -28,6 +28,8 @@ import cors from "cors";
 import "dotenv/config";
 import requireStaffAuth from "./middleware/requireStaffAuth.js";
 import musicianPaymentPlanRouter from "./routes/musicianPaymentPlanRoute.js";
+import bandPaymentTermsRouter from "./routes/bandPaymentTermsRoute.js";
+import { runBandBalanceUpdates } from './services/bandPaymentWorkflowService.js';
 import voiceEnquiryRoutes from './routes/voiceEnquiryRoutes.js';
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
@@ -820,6 +822,7 @@ app.use("/api/finance/bookings", bookingForecastRouter);
 app.use("/api/finance/forecast", forecastRouter);
 app.use("/api/finance/accounts", financeAccountRouter);
 app.use("/api/finance/musician-payments", musicianPaymentPlanRouter);
+app.use('/api/band-payment-terms', bandPaymentTermsRouter);
 app.use("/api/finance/transactions", financeTransactionRouter);
 app.use("/api/finance/forecast-events", forecastEventRouter);
 app.use("/api/finance/recurring-rules", recurringForecastRuleRouter);
@@ -1033,6 +1036,11 @@ cron.schedule("0 9 * * 3,5", async () => {
 }, { timezone: "Europe/London" });
 
 // Release deputy payouts daily at 06:00 London time
+cron.schedule('*/15 * * * *', async () => {
+  try { await runBandBalanceUpdates(); }
+  catch (error) { console.error('Band balance updates failed:', error.message); }
+}, { timezone: 'Europe/London' });
+
 cron.schedule(
   "0 6 * * *",
   async () => {

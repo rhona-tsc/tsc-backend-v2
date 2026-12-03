@@ -62,11 +62,8 @@ test('no missing activation date or historic booking silently becomes payable', 
   assert.match(plan({ activationDate: '' }).payments[0].reasons.join(' '), /activation date/);
   assert.match(plan({ activationDate: '2026-12-04' }).payments[0].reasons.join(' '), /Historic gig/);
 });
-test('unpaid pre-gig notice covers confirmed musicians including PAYE, without sending or exposing bank details', () => {
+test('the payment-plan response never exposes bank account details or enables transfers', () => {
   const result = plan({ asOf: '2026-12-01T10:00:00Z' });
-  assert.equal(result.notices.length, 1); assert.equal(result.notices[0].plannedAt, '2026-12-01T00:00:00.000+00:00');
-  assert.match(result.notices[0].body, /does not change your agreed fee/);
-  assert.equal(result.execution.noticesEnabled, false);
-  for (const update of [{ status: 'cancelled' }, { payments: { balancePaymentReceived: true } }]) assert.equal(plan({ asOf: '2026-12-01T10:00:00Z', bookings: [{ ...booking, ...update }] }).notices.length, 0);
+  assert.equal(result.execution.enabled, false);
   assert.ok(!JSON.stringify(result).includes('12345678'));
 });

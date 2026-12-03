@@ -24,17 +24,12 @@ const pence = value => {
   return Number.isFinite(n) && n >= 0 && Math.abs(n * 100 - Math.round(n * 100)) < 0.000001 && Number.isSafeInteger(Math.round(n * 100)) ? Math.round(n * 100) : null;
 };
 const roster = row => row.assignedMusicians?.length ? row.assignedMusicians : row.bookingDetails?.assignedMusicians || [];
-const cancelled = row => row.cancelled === true || Boolean(row.cancelledAt) || [row.status, row.bookingStatus].some(s => ['cancelled', 'canceled'].includes(lower(s)));
+const cancelled = row => row.cancelled === true || Boolean(row.cancelledAt || row.cancellation?.cancelledAt) || [row.status, row.bookingStatus].some(s => ['cancelled', 'canceled'].includes(lower(s)));
 export const isCancelledPaymentGig = cancelled;
 const confirmed = member => ['accepted', 'confirmed', 'completed'].includes(lower(member.status)) && (!member.withdrawnAt || new Date(member.acceptedAt || member.respondedAt || 0) > new Date(member.withdrawnAt));
-const clientPaid = row => row.payments?.balancePaymentReceived === true || row.payments?.invoicePaid === true;
+const clientPaid = row => row.balancePaid === true || row.balancePaymentReceived === true || row.invoicePaid === true || row.payments?.balancePaymentReceived === true || row.payments?.invoicePaid === true;
 
-export const unpaidBalanceNotice = bookingRef => ({
-  subject: `Pre-gig update — booking ${bookingRef}`,
-  body: `The client’s balance for booking ${bookingRef} is still outstanding. TSC is handling recovery of the payment. This does not change your agreed fee or payment arrangements. Please continue to follow the confirmed gig arrangements unless TSC tells you otherwise. We will let you know promptly if the booking is cancelled or the arrangements change.`,
-});
-
-export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplicateRefs = [], asOf = new Date(), activationDate = '', warningHours = 48 } = {}) {
+export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplicateRefs = [], asOf = new Date(), activationDate = '' } = {}) {
   const now = DateTime.fromJSDate(new Date(asOf), { zone: 'Europe/London' });
   if (!now.isValid) throw new Error('Invalid plan date');
   const today = now.toISODate();
@@ -48,7 +43,7 @@ export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplic
   const refs = new Map();
   for (const b of bookings) { const ref = lower(b.bookingRef); if (ref) refs.set(ref, (refs.get(ref) || 0) + 1); }
   const duplicates = new Set([...duplicateRefs.map(lower), ...[...refs].filter(([, count]) => count > 1).map(([ref]) => ref)]);
-  const payments = [], payroll = new Map(), notices = [];
+  const payments = [], payroll = new Map();
   for (const booking of bookings) {
     const eventDate = dateISO(booking.eventDateISO);
     const bookingRef = clean(booking.bookingRef) || String(booking._id);
@@ -113,10 +108,6 @@ export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplic
         else summary.forecastFeePence += entry.feePence;
       }
     }
-    if (eventDate && eventDate >= today && !cancelled(booking) && !clientPaid(booking) && !duplicates.has(lower(booking.bookingRef)) && ![booking.status, booking.bookingStatus].some(s => ['enquiry', 'provisional', 'declined'].includes(lower(s)))) {
-      const recipients = [...groups.values()].filter(g => g.members.some(confirmed)).map(g => ({ musicianId: g.musicianId, name: [g.musician?.firstName, g.musician?.lastName].filter(Boolean).join(' ') || g.members[0].name || 'Musician' }));
-      if (recipients.length) notices.push({ bookingId: String(booking._id), bookingRef, eventDate, plannedAt: DateTime.fromISO(eventDate, { zone: 'Europe/London' }).minus({ hours: warningHours }).toISO(), recipients, ...unpaidBalanceNotice(bookingRef) });
-    }
   }
-  return { asOf: now.toISO(), rules: musicianPaymentRules, payments: payments.sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.name.localeCompare(b.name)), payroll: [...payroll.values()].sort((a, b) => a.month.localeCompare(b.month)), notices, execution: { enabled: false, reason: 'Telleroo account connection and sandbox verification are required before payments can start.', activationDate: start, warningHours, noticesEnabled: false } };
+  return { asOf: now.toISO(), rules: musicianPaymentRules, payments: payments.sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.name.localeCompare(b.name)), payroll: [...payroll.values()].sort((a, b) => a.month.localeCompare(b.month)), execution: { enabled: false, reason: 'Telleroo account connection and sandbox verification are required before payments can start.', activationDate: start } };
 }

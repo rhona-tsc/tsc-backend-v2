@@ -376,7 +376,7 @@ const cancellationHold = async job => {
   if (isCancelledPaymentGig(job)) return 'cancelled_gig';
   const boardId = job.automation?.bookingBoardItemId;
   if (!boardId) return '';
-  const board = await BookingBoardItem.findById(boardId).select('status bookingStatus cancelled cancelledAt').lean();
+  const board = await BookingBoardItem.findById(boardId).select('status bookingStatus cancelled cancelledAt cancellation').lean();
   if (!board) return 'linked_booking_missing';
   return isCancelledPaymentGig(board) ? 'cancelled_gig' : '';
 };
