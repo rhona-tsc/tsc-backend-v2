@@ -22,12 +22,12 @@ export async function buildInstagramHighlights(media, { musicianId, upload, exis
   const reusedIds = new Set();
   const items = media.flatMap(item => item.media_type === 'CAROUSEL_ALBUM' && item.children?.data?.length
     ? item.children.data.map(child => ({ ...child, parentPermalink: item.permalink })) : [item]);
-  for (const item of items) {
+  const importItem = async item => {
     const isVideo = String(item.media_type).toUpperCase() === 'VIDEO';
     const source = item.media_url;
     // Instagram can omit files it cannot make available. Never substitute a
     // thumbnail for a video while claiming that the saved item is playable.
-    if (!source) continue;
+    if (!source) return null;
     const mediaUrl = instagramMediaUrl(source);
     if (!/^[A-Za-z0-9_-]+$/.test(String(item.id || ''))) throw new Error('Instagram returned an invalid media identifier');
     const id = String(item.id);
@@ -39,7 +39,9 @@ export async function buildInstagramHighlights(media, { musicianId, upload, exis
     const saved = await upload(mediaUrl, {
       resource_type: isVideo ? 'video' : 'image',
       public_id: `musicians/${musicianId}/social/instagram/${id}`,
-      overwrite: true,
+      // A provider media id identifies an immutable video. Reuse its hosted
+      // copy on refresh or retry instead of downloading and encoding it again.
+      overwrite: !isVideo,
       ...(isVideo ? { format: 'mp4', timeout: 120000 } : {}),
     });
     if (!saved?.secure_url) throw new Error(`Instagram ${isVideo ? 'video' : 'image'} could not be saved`);
@@ -48,14 +50,19 @@ export async function buildInstagramHighlights(media, { musicianId, upload, exis
       ? saved.secure_url.replace('/video/upload/', '/video/upload/so_0/').replace(/\.[a-z0-9]+(?:\?.*)?$/i, '.jpg')
       : saved.secure_url;
     const now = new Date();
-    posts.push({
+    return {
       ...(reuseId ? { _id: previous._id } : {}),
       title: previous?.title || '', tag: previous?.tag || 'Performance highlight', url: previous?.url || '',
       providerMediaId: id,
       mediaUrl: saved.secure_url, thumbnailUrl,
       mediaType: isVideo ? 'video' : 'image', platform: 'instagram', visible: previous?.visible !== false,
       importedAt: now, moderationStatus: previous?.moderationStatus || 'approved', moderatedAt: previous?.moderatedAt || now,
-    });
+    };
+  };
+  // Video encoding can take seconds per clip. Bound concurrency while retaining
+  // source order, so a feed refresh does not serialize every large upload.
+  for (let offset = 0; offset < items.length; offset += 3) {
+    posts.push(...(await Promise.all(items.slice(offset, offset + 3).map(importItem))).filter(Boolean));
   }
   if (media.length && !posts.length) throw new Error('Instagram returned no importable photos or videos. Reconnect Instagram or supply the original video file.');
   return posts;

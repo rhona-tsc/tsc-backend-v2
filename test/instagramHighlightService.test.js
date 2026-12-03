@@ -33,3 +33,10 @@ test('manual post reviews also survive connecting an account, including hidden c
  assert.equal(posts.length,2);assert.ok(posts.every(p=>p.visible===false&&p.moderationStatus==='rejected'));
  assert.equal(posts.filter(p=>p._id==='reviewed').length,1);
 });
+test('bounds concurrent uploads, retains feed order and reuses existing videos on retries',async()=>{
+ let active=0,peak=0;
+ const posts=await buildInstagramHighlights(Array.from({length:7},(_,i)=>({...item,id:`clip${i}`})),{musicianId:'m',upload:async(source,options)=>{
+  assert.equal(options.overwrite,false);active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,5));active--;return uploaded(source,options);
+ }});
+ assert.equal(peak,3);assert.deepEqual(posts.map(p=>p.providerMediaId),Array.from({length:7},(_,i)=>`clip${i}`));
+});
