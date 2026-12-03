@@ -213,3 +213,25 @@ test("a stale profile form cannot re-enable a highlight hidden during review", (
   assert.equal(post.visible, false);
   assert.equal(post.mediaUrl, hosted);
 });
+
+test("tracking-only URL edits keep the approved clip instead of restarting review", () => {
+  const [post] = mergeSocialHighlightSubmissions(
+    [
+      {
+        _id: "same",
+        url: "https://www.instagram.com/reel/example/?new_tracking=1",
+      },
+    ],
+    [
+      {
+        _id: "same",
+        url,
+        mediaType: "video",
+        mediaUrl: hosted,
+        moderationStatus: "approved",
+      },
+    ],
+  );
+  assert.equal(post.mediaUrl, hosted);
+  assert.equal(post.moderationStatus, "approved");
+});

@@ -21,7 +21,13 @@ export function mergeSocialHighlightSubmissions(submitted, previous = []) {
       old.find(
         (post) => url && post.url === url && !used.has(String(post._id)),
       );
-    const unchanged = prior && text(prior.url) === url;
+    let unchanged = prior && text(prior.url) === url;
+    if (prior && !unchanged) {
+      try {
+        unchanged =
+          socialVideoSource(prior.url).key === socialVideoSource(url).key;
+      } catch {}
+    }
     if (prior) used.add(String(prior._id));
     // Keep server imports and review decisions when an old browser form is saved.
     // Changing the source always creates a fresh review/import, using the same row.

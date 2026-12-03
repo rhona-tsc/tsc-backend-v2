@@ -56,13 +56,29 @@ export async function enqueueSocialHighlight(
       job = await jobs.findOne(identity);
     }
   }
-  if (retry && job.status === "needs_file")
+  if (
+    (retry && job.status === "needs_file") ||
+    ["ready", "superseded"].includes(job.status) ||
+    (job.sourceUrl !== post.url && job.status !== "processing")
+  ) {
+    // A restored/edited source may reuse a previous job identity after its
+    // media fields were cleared. Queue it again without creating a duplicate.
     job =
       (await jobs.findOneAndUpdate(
-        { _id: job._id, status: "needs_file" },
-        { $set: { status: "queued", lastError: "", leaseUntil: null } },
+        { _id: job._id, status: job.status },
+        {
+          $set: {
+            sourceUrl: post.url,
+            status: "queued",
+            lastError: "",
+            leaseUntil: null,
+            leaseId: null,
+            finishedAt: null,
+          },
+        },
         { new: true },
       )) || job;
+  }
   if (job.status === "queued" && post.importStatus !== "queued")
     await markPost(musicianId, post._id, post.url, {
       importStatus: "queued",
