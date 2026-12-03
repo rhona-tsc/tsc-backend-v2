@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { DateTime } from 'luxon';
 import { buildMusicianPaymentPlan, isPayeMusician } from './musicianPaymentPlanService.js';
 import { createTellerooClient, tellerooConfig, validTellerooId } from './tellerooClient.js';
-import { bankFingerprint, recipientMatchesBank, submitTellerooPayment, tellerooState, verifiedTransaction, reconcileTellerooRecord } from './tellerooPaymentPolicy.js';
+import { bankFingerprint, recipientMatchesBank, submitTellerooPayment, tellerooState, verifiedTransaction, reconcileTellerooRecord, withTellerooRunLock } from './tellerooPaymentPolicy.js';
 
 const db = () => mongoose.connection.db;
 const coll = name => db().collection(name);
@@ -99,10 +99,12 @@ export async function reconcileTellerooPayments(config = tellerooConfig()) {
   return { checked };
 }
 
-export async function runTellerooPayments() {
+async function runTellerooPaymentsLocked(renew) {
   if (mongoose.connection.readyState !== 1) return { enabled: false };
   const config = tellerooConfig();
+  await renew();
   await reconcileTellerooPayments(config);
+  await renew();
   if (!config.enabled) return { enabled: false };
   // Re-evaluate gates on every run; credentials and recipient links never live
   // in the browser. Board fees, allocation and cancellation remain authoritative.
@@ -118,18 +120,28 @@ export async function runTellerooPayments() {
     return entry.state === 'due' && !existing.some(record => record.bookingId === entry.bookingId && aliases.has(record.musicianId));
   });
   const results = []; let available = account.balance;
-  for (const entry of unrecorded.slice(0, 20)) {
+  for (const entry of unrecorded) {
+    if (results.length >= 20) break;
+    await renew();
     if (entry.amountPence > available) continue;
     const musician = musicians.find(m => String(m._id) === entry.musicianId);
     const link = await coll('telleroorecipients').findOne({ _id: `${config.mode}:${entry.musicianId}` });
     if (!link?.verifiedAt) continue;
+    if (link.bankFingerprint !== bankFingerprint(musician?.bank_account, config.fingerprintSecret)) continue;
     try {
-      const result = await submitTellerooPayment({ config, entry, musician, link, client, ledger: coll('telleroopayments'), reload: () => currentPayment(entry, tellerooConfig()) });
+      const result = await submitTellerooPayment({ config, entry, musician, link, client, ledger: coll('telleroopayments'), reload: async () => { await renew(); return currentPayment(entry, tellerooConfig()); } });
       results.push(result);
       if (result.state !== 'already_recorded') available -= entry.amountPence;
     } catch { results.push({ state: 'needs_review', bookingId: entry.bookingId, musicianId: entry.musicianId }); }
   }
   return { enabled: true, results };
+}
+
+export async function runTellerooPayments() {
+  if (mongoose.connection.readyState !== 1) return { enabled: false };
+  const config = tellerooConfig();
+  if (!config.token || !validTellerooId(config.accountId)) return { enabled: false };
+  return withTellerooRunLock(coll('telleroosettings'), runTellerooPaymentsLocked);
 }
 
 export async function tellerooFinanceView(bookingIds = [], musicians = []) {

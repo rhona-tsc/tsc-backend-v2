@@ -1,4 +1,4 @@
-import { createHmac, createHash } from 'node:crypto';
+import { createHmac, createHash, randomUUID } from 'node:crypto';
 import { isPayeMusician, isCancelledPaymentGig } from './musicianPaymentPlanService.js';
 
 export function bankFingerprint(bank, secret) {
@@ -38,6 +38,20 @@ export async function reconcileTellerooRecord({ record, client, booking, ledger,
   await ledger.updateOne({ _id: record._id }, { $set: { status: tellerooState(transaction.status), providerStatus: transaction.status, checkedAt: new Date(), updatedAt: new Date(), reason: '' } });
   await recordBoardPayment(record, transaction);
   return tellerooState(transaction.status);
+}
+
+export async function withTellerooRunLock(locks, run) {
+  const owner = randomUUID(), id = 'payment-run-lock';
+  try {
+    const lock = await locks.findOneAndUpdate({ _id: id, $or: [{ expiresAt: { $lt: new Date() } }, { expiresAt: { $exists: false } }] }, { $set: { owner, expiresAt: new Date(Date.now() + 120000) } }, { upsert: true, returnDocument: 'after' });
+    if ((lock?.owner || lock?.value?.owner) !== owner) return { skipped: 'another_run' };
+  } catch (error) { if (error.code === 11000) return { skipped: 'another_run' }; throw error; }
+  const renew = async () => {
+    const result = await locks.updateOne({ _id: id, owner, expiresAt: { $gt: new Date() } }, { $set: { expiresAt: new Date(Date.now() + 120000) } });
+    if (result.matchedCount !== 1) throw new Error('Telleroo payment runner lost its lock.');
+  };
+  try { return await run(renew); }
+  finally { await locks.deleteOne({ _id: id, owner }); }
 }
 
 // A durable claim precedes the HTTP call. An uncertain call is never submitted

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTellerooClient, tellerooConfig } from '../services/tellerooClient.js';
-import { bankFingerprint, recipientMatchesBank, paymentInstruction, paymentRecordId, assertPaymentEligible, submitTellerooPayment, tellerooState, verifiedTransaction, reconcileTellerooRecord } from '../services/tellerooPaymentPolicy.js';
+import { bankFingerprint, recipientMatchesBank, paymentInstruction, paymentRecordId, assertPaymentEligible, submitTellerooPayment, tellerooState, verifiedTransaction, reconcileTellerooRecord, withTellerooRunLock } from '../services/tellerooPaymentPolicy.js';
 const accountId = '11111111-1111-1111-1111-111111111111', recipientId = '22222222-2222-2222-2222-222222222222', txId = '33333333-3333-3333-3333-333333333333';
 const config = { mode: 'live', enabled: true, accountId, fingerprintSecret: 'test-secret' };
 const musician = { _id: 'musician', bank_account: { sort_code: '123456', account_number: '12345678', account_name: 'Test Player' } };
@@ -111,4 +111,20 @@ test('cancelling a gig attempts to cancel a queued transfer, then checks the act
 });
 test('an unrelated Telleroo transaction cannot alter the ledger or booking', async () => {
   await assert.rejects(reconcileTellerooRecord({ record: { transactionId: txId, instruction }, booking: {}, client: { transaction: async () => ({ ...transaction, amount: 1 }) }, ledger: { updateOne: async () => assert.fail('must not write') }, recordBoardPayment: async () => assert.fail('must not record') }), /identity mismatch/);
+});
+test('overlapping server workers cannot both spend the same account balance', async () => {
+  let lock = null, runs = 0;
+  const locks = {
+    findOneAndUpdate: async (filter, update) => { if (lock) { const error = new Error('duplicate'); error.code = 11000; throw error; } lock = { ...update.$set }; return lock; },
+    updateOne: async filter => ({ matchedCount: lock?.owner === filter.owner ? 1 : 0 }),
+    deleteOne: async filter => { assert.equal(lock.owner, filter.owner); lock = null; },
+  };
+  const results = await Promise.all([withTellerooRunLock(locks, async renew => { await renew(); runs++; return 'ran'; }), withTellerooRunLock(locks, async () => { runs++; return 'ran'; })]);
+  assert.equal(runs, 1); assert.ok(results.some(r => r?.skipped === 'another_run')); assert.equal(lock, null);
+});
+test('a lost runner lease prevents later submission and releases only its own lock', async () => {
+  let owner, released;
+  const locks = { findOneAndUpdate: async (filter, update) => { owner = update.$set.owner; return { owner }; }, updateOne: async () => ({ matchedCount: 0 }), deleteOne: async filter => { released = filter.owner; } };
+  await assert.rejects(withTellerooRunLock(locks, async renew => { await renew(); assert.fail('must not reach the transfer'); }), /lost its lock/);
+  assert.equal(released, owner);
 });
