@@ -73,7 +73,7 @@ export function renderReviewPlanEmail(rule, row, actName) {
   }
   const template = reviewPlanTemplate(rule, row);
   const names = String(row.clientFirstNames || row.bookerName || row.clientName || "there");
-  const firstName = names.split(/\s+|&/)[0];
+  const firstName = names;
   const values = {
     "{{client_first_name}}": firstName, "{pulse.text7}": firstName,
     "{{client_names}}": names,

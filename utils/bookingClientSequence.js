@@ -26,5 +26,5 @@ export function referralEmail(row,rule,actName){
   const values={'{{client_names}}':row.clientFirstNames||row.bookerName,'{{act_name}}':actName,'{pulse.text__1}':row.referralDiscountCode};
   const render=s=>Object.entries(values).reduce((v,[k,r])=>v.split(k).join(r),String(s||''));const email={subject:render(rule?.subject),text:render(rule?.body)};
   if(!email.subject||!email.text||/\{(?:\{|pulse\.)/.test(email.subject+email.text))throw Error('Referral email template incomplete');
-  email.text+='\n\nWarmest wishes,\nRhona ✨\nThe Supreme Collective\nhttps://thesupremecollective.co.uk';return email;
+  email.text=email.text.replace(/\n[ \t]*The Supreme Collective[ \t]*\n[ \t]*https:\/\/thesupremecollective\.co\.uk\/?[ \t]*$/i,'').trim();email.text+='\n\nWarmest wishes,\nRhona ✨';return email;
 }

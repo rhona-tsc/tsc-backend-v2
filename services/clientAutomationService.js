@@ -454,7 +454,7 @@ export const buildAutomation14Email = (row) => {
 };
 
 const buildBalancePaymentEmail = (row, dueToday) => {
- const name=firstName(clientNames(row)) || 'there';
+ const name=clientNames(row);
  const due=ordinalDate(balanceDueISO(row));
  const subject=dueToday ? 'Automated Reminder: Balance Payment Due' : 'Automated Reminder: Balance Payment Coming Due';
  const lines=[`Hi ${name},`,`Just a gentle reminder that the balance for your booking is due on ${due}.`,'Please find your invoice attached, including the bank transfer details.','If you have already paid, thank you—please disregard this reminder.','Warmest wishes,','Rhona ✨'];
@@ -478,7 +478,7 @@ export const buildUnifiedDeadlineEmail=(row,dueToday)=>{
 export const buildAutomation11Email = (row) => {
   if(hasUnifiedClientDeadline(row))return buildUnifiedDeadlineEmail(row,true);
   if (row.paymentTermsVersion === BALANCE_PAYMENT_POLICY || hasSeparateDetailsReminders(row)) return buildBalancePaymentEmail(row, true);
-  const name = firstName(clientNames(row)) || "there";
+  const name = clientNames(row);
   const eventSheetUrl = publicEventSheetUrl(row);
   const subject = "Automated Reminder: Playlist(s), Event Sheet & Balance Now Due";
   const djText = "If you have booked a band member DJing, please note that the Advanced DJ requests are also due today.";
@@ -690,7 +690,7 @@ export const buildAutomation26Email = (row) => {
 export const buildAutomation10Email = (row) => {
   if(hasUnifiedClientDeadline(row))return buildUnifiedDeadlineEmail(row,false);
   if (row.paymentTermsVersion === BALANCE_PAYMENT_POLICY || hasSeparateDetailsReminders(row)) return buildBalancePaymentEmail(row, false);
-  const name = clean(row?.clientFirstNames || row?.bookerName || "there").split(/\s+|&/)[0];
+  const name = clientNames(row);
   const dueDate = ordinalDate(finalDueISO(row));
   const eventSheetUrl = publicEventSheetUrl(row);
   const hasDj = Boolean(

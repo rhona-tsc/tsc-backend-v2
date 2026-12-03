@@ -113,12 +113,9 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
     board?.bookingMusicians,
     board?.bandLineup,
   ].find((items) => Array.isArray(items) && items.length) || [];
-  const confirmed = assignments.filter((member) =>
-    ["accepted", "confirmed"].includes(
-      String(member?.status || "").trim().toLowerCase(),
-    ),
-  );
-  const musicianIds = confirmed
+  // Planned slots need fresh profile information too, while only accepted
+  // musicians belong in the client-facing confirmed roster.
+  const musicianIds = assignments
     .map((member) => member?.musicianId)
     .filter((id) => mongoose.isValidObjectId(String(id || "")));
   const profiles = musicianIds.length
@@ -129,7 +126,7 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
   const profileById = new Map(
     profiles.map((profile) => [String(profile._id), profile]),
   );
-  const enriched = confirmed.map((member) => {
+  const enrichedAssignments = assignments.map((member) => {
     const profile = profileById.get(String(member?.musicianId || ""));
     return {
       ...member,
@@ -138,6 +135,9 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
       musicianSlug: profile?.musicianSlug || member?.musicianSlug || "",
     };
   });
+  const enriched = enrichedAssignments.filter((member) =>
+    ["accepted", "confirmed"].includes(String(member?.status || "").trim().toLowerCase()),
+  );
   const boardActName = resolveBookedActName({ board, booking: plain });
   const boardActId =
     board?.actId ||
@@ -299,7 +299,7 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
     assignedMusicians: enriched,
     bookingMusicians: enriched,
     bandLineup: enriched,
-    plannedMusicians: assignments,
+    plannedMusicians: enrichedAssignments,
   };
 };
 

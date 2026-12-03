@@ -206,7 +206,7 @@ export const buildIntroEmail = (row) => {
     ? "First Dance"
     : "Off Repertoire";
   const paymentParagraph = isEncoreBooking(row)
-    ? "Payment for your original booking is arranged through Encore. Any extras agreed separately are invoiced directly."
+    ? (row.importMetadata?.omitEncorePaymentParagraph ? "" : "Payment for your original booking is arranged through Encore. Any extras agreed separately are invoiced directly.")
     : `Please also find the balance invoice attached, which is due on ${formatEmailBodyDate(balanceDueISO(row))}. The BACS details are on the footer of the invoice.`;
   const familiarClient = row?.contactRole !== 'agent' && isDirectPaymentSource(row?.agent || row?.source || 'Direct');
   const depositReceived = row?.depositInvoice?.status === 'paid' || Number(row?.payments?.depositChargedAmount || 0) > 0;
@@ -216,11 +216,11 @@ export const buildIntroEmail = (row) => {
     : `Thank you for booking ${actName}. We're looking forward to providing the entertainment for your ${eventType}!`;
   const paragraphs = [
     familiarClient ? familiarOpening : `Allow me to introduce myself, my name is Rhona, I am the band manager for ${actName}. Thank you for booking the band - we're excited to be delivering the entertainment for you at your ${eventType}, and I'm very much looking forward to sorting out the fine details for the entertainment in the run-up.`,
-    "I've got a little checklist of things for us to go over beforehand. When you are ready, please click through to the Event Sheet and kindly fill in the blanks directly into the document. The event sheet will auto-save, so you can just close it when you're done. I'll review the details you provide, and I'll be back in touch if I've any questions for you or vice versa.",
+    "I've got a little checklist of things for us to go over beforehand. When you are ready, please click through to the Event Sheet and kindly fill in the blanks directly into the document. The event sheet auto-saves as you go, and you can also use the Save Draft button. Please tick off each section as you complete it, then click Notify Band when you have gathered all the information. I'll review the details you provide, and I'll be back in touch if I've any questions for you or vice versa.",
     "Also please feel free to email or WhatsApp if you've any urgent questions or requests. Or alternatively, you can schedule a call with me directly in my calendar: https://calendly.com/thesupremecollective/call",
     paymentParagraph,
-    hasUnifiedClientDeadline(row)?`Your song suggestions, ${specialRequestLabel} request, completed event sheet, playlists and any outstanding balance all share one deadline: ${formatEmailBodyDate(row.clientDeadlineISO)}.`:`Key dates include:\n- Song suggestions and ${specialRequestLabel} request due on the ${songDue}\n- Completed event sheet (including playlists) due on the ${finalDetailsDue}`,
-    "You'll also receive a few emails from me in the run up to the performance date as reminders to submit certain bits of information to the event sheet just to keep everything on track.",
+    hasUnifiedClientDeadline(row)?`Your song suggestions, ${specialRequestLabel} request, completed event sheet, playlists and any outstanding balance all share the one deadline: ${formatEmailBodyDate(row.clientDeadlineISO)}.`:`Key dates include:\n- Song suggestions and ${specialRequestLabel} request due on the ${songDue}\n- Completed event sheet (including playlists) due on the ${finalDetailsDue}`,
+    hasUnifiedClientDeadline(row) ? "You'll also receive a couple emails from me in the run up to the performance date as reminders just to keep everything on track." : "You'll also receive a few emails from me in the run up to the performance date as reminders to submit certain bits of information to the event sheet just to keep everything on track.",
     "Hopefully, everything makes sense, but any questions, don't hesitate!",
   ];
   let text = [
@@ -268,7 +268,7 @@ export const buildIntroEmail = (row) => {
       "Also please feel free to email or WhatsApp if you've any urgent questions or requests. Or alternatively, you can schedule a call with me directly in my calendar: https://calendly.com/thesupremecollective/call",
       isEncoreBooking(row) ? paymentParagraph : `The contractual balance is due on ${formatEmailBodyDate(balanceDueISO(row))}. ${row?.importMetadata?.balanceInvoiceVerified ? "Please find the balance invoice attached, including the bank transfer details." : "Please refer to the agreed payment details; the balance invoice will be supplied separately."}`,
       hasUnifiedClientDeadline(row)?`Song suggestions, ${specialRequestLabel}, the completed event sheet, playlists and any outstanding balance are all due on ${formatEmailBodyDate(row.clientDeadlineISO)}.`:`Key dates include:\n- Song suggestions and ${specialRequestLabel} due on the ${formatDate(songDue)}\n- Completed event sheet (including playlists) due on the ${formatDate(invoiceDue)}`,
-      "You'll also receive a few emails from me in the run up to the performance date as reminders to submit certain bits of information to the event sheet just to keep everything on track.",
+      hasUnifiedClientDeadline(row) ? "You'll also receive a couple emails from me in the run up to the performance date as reminders just to keep everything on track." : "You'll also receive a few emails from me in the run up to the performance date as reminders to submit certain bits of information to the event sheet just to keep everything on track.",
       "Hopefully, everything makes sense, but any questions, don't hesitate!",
     ];
     text = [
