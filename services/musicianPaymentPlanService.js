@@ -82,7 +82,8 @@ export function buildMusicianPaymentPlan({ bookings = [], musicians = [], duplic
       }
       if (!Number.isSafeInteger(amountPence) || !Number.isSafeInteger(expensesPence)) reasons.push('Agreed fee exceeds supported limits');
       const blockedSource = [...new Set(reasons)];
-      const paid = booking.payments?.bandPaymentsSent === true || members.some(m => lower(m.paymentStatus) === 'paid') || (booking.payments?.bandPayments || []).some(p => String(p.musicianId) === musicianId && Number(p.amount) > 0);
+      const paymentIds = new Set([musicianId, ...(musician?.mergedProfileIds || []).map(String)]);
+      const paid = booking.payments?.bandPaymentsSent === true || members.some(m => lower(m.paymentStatus) === 'paid') || (booking.payments?.bandPayments || []).some(p => paymentIds.has(String(p.musicianId)) && Number(p.amount) > 0);
       const isCancelled = cancelled(booking);
       let state;
       if (isCancelled) state = 'cancelled';

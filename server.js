@@ -30,6 +30,7 @@ import requireStaffAuth from "./middleware/requireStaffAuth.js";
 import musicianPaymentPlanRouter from "./routes/musicianPaymentPlanRoute.js";
 import bandPaymentTermsRouter from "./routes/bandPaymentTermsRoute.js";
 import { runBandBalanceUpdates } from './services/bandPaymentWorkflowService.js';
+import { runTellerooPayments } from './services/tellerooPaymentService.js';
 import voiceEnquiryRoutes from './routes/voiceEnquiryRoutes.js';
 import cookieParser from "cookie-parser";
 import morgan from "morgan";
@@ -1039,6 +1040,11 @@ cron.schedule("0 9 * * 3,5", async () => {
 cron.schedule('*/15 * * * *', async () => {
   try { await runBandBalanceUpdates(); }
   catch (error) { console.error('Band balance updates failed:', error.message); }
+}, { timezone: 'Europe/London' });
+
+cron.schedule('*/15 * * * *', async () => {
+  try { await runTellerooPayments(); }
+  catch { console.error('Telleroo payment run needs checking; no unconfirmed payment is retried.'); }
 }, { timezone: 'Europe/London' });
 
 cron.schedule(

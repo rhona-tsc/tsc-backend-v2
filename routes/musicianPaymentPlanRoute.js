@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { DateTime } from 'luxon';
 import { buildMusicianPaymentPlan } from '../services/musicianPaymentPlanService.js';
 import { createPaymentTermsProposal, invitePaymentTermsParticipants, proposalView, runBandBalanceUpdates } from '../services/bandPaymentWorkflowService.js';
+import { tellerooFinanceView, checkTellerooConnection, linkTellerooRecipient } from '../services/tellerooPaymentService.js';
 
 const router = express.Router();
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -27,11 +28,20 @@ router.get('/', async (req, res) => {
     const proposals = await mongoose.connection.db.collection('bandpaymentproposals').find({ bookingId: { $in: bookings.map(b => b._id) } }).sort({ createdAt: -1 }).limit(100).toArray();
     const bookingIds = new Set(bookings.map(b => String(b._id)));
     res.set('Cache-Control', 'private, no-store');
-    return res.json({ ...result, notices: (notices.results || []).filter(n => bookingIds.has(n.bookingId)), noticesEnabled: notices.enabled === true, proposals: await Promise.all(proposals.map(proposalView)), month, noticeTimingConfirmed: true, bookings: bookings.map(b => ({ _id: String(b._id), bookingRef: b.bookingRef, eventDate: b.eventDateISO, invoiceDueDate: b.invoiceDueDateISO })) });
+    const telleroo = await tellerooFinanceView([...bookingIds], musicians);
+    return res.json({ ...result, telleroo, execution: { ...result.execution, enabled: telleroo.enabled }, notices: (notices.results || []).filter(n => bookingIds.has(n.bookingId)), noticesEnabled: notices.enabled === true, proposals: await Promise.all(proposals.map(proposalView)), month, noticeTimingConfirmed: true, bookings: bookings.map(b => ({ _id: String(b._id), bookingRef: b.bookingRef, eventDate: b.eventDateISO, invoiceDueDate: b.invoiceDueDateISO })) });
   } catch (error) {
     console.error('Could not build musician payment plan:', error.message);
     return res.status(500).json({ message: 'Could not load the musician payment plan.' });
   }
+});
+router.post('/telleroo/check', async (req, res) => {
+  try { return res.json(await checkTellerooConnection()); }
+  catch (error) { return res.status(400).json({ message: error.message }); }
+});
+router.put('/telleroo/recipients/:musicianId', async (req, res) => {
+  try { return res.json(await linkTellerooRecipient({ musicianId: req.params.musicianId, recipientId: req.body.recipientId, verified: req.body.verified, actor: req.user.email })); }
+  catch (error) { return res.status(400).json({ message: error.message }); }
 });
 router.put('/notifications', async (req, res) => {
   try {

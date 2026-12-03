@@ -97,8 +97,11 @@ const PaymentsSchema = new mongoose.Schema(
         sentAt: Date,
         method: {
           type: String,
-          enum: ["bacs", "manual", "stripe_connect", "other"],
+          enum: ["bacs", "manual", "stripe_connect", "telleroo", "other"],
         },
+        transactionId: String,
+        providerStatus: String,
+        status: String,
       },
     ],
   },
