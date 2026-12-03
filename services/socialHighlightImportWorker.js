@@ -141,11 +141,11 @@ export async function processSocialHighlightImport(
       },
     );
   } catch (error) {
-    const message =
-      `${error.message} Supply the original file or connect Instagram to import it.`.slice(
-        0,
-        350,
-      );
+    const nextStep =
+      socialVideoSource(post.url).platform === "instagram"
+        ? "Supply the original file or connect Instagram to import it."
+        : "Supply the original video file to import it.";
+    const message = `${error.message} ${nextStep}`.slice(0, 350);
     await markPost(job.musicianId, post._id, post.url, {
       importStatus: "needs_file",
       importError: message,

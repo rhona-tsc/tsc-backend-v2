@@ -173,3 +173,43 @@ test("queue skips hidden, rejected, already imported or unsupported media; write
   assert.deepEqual(match["post.visible"], { $ne: false });
   assert.deepEqual(match["post.moderationStatus"], { $ne: "rejected" });
 });
+test("keeps a completed video from a mixed album despite errors for its photo entries", async () => {
+  const saved = await importSubmittedSocialVideo(url, {
+    musicianId: "m",
+    postId: "p",
+    run: async (args, dir) => {
+      assert.ok(args.includes("--max-downloads"));
+      await writeFile(join(dir, "video.mp4"), "completed video");
+      return { error: "A photo entry has no video formats" };
+    },
+    upload: async () => ({ secure_url: hosted }),
+  });
+  assert.equal(saved.importStatus, "ready");
+  await assert.rejects(
+    importSubmittedSocialVideo(url, {
+      musicianId: "m",
+      postId: "p",
+      run: async () => ({ error: "This post has no videos" }),
+      upload: () => assert.fail("no complete video"),
+    }),
+    /no videos/,
+  );
+});
+
+test("a stale profile form cannot re-enable a highlight hidden during review", () => {
+  const [post] = mergeSocialHighlightSubmissions(
+    [{ _id: "same", url, visible: true }],
+    [
+      {
+        _id: "same",
+        url,
+        visible: false,
+        moderationStatus: "approved",
+        mediaUrl: hosted,
+        mediaType: "video",
+      },
+    ],
+  );
+  assert.equal(post.visible, false);
+  assert.equal(post.mediaUrl, hosted);
+});

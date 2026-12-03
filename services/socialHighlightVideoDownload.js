@@ -82,6 +82,8 @@ export function downloaderArguments(source, directory) {
     "Instagram.*,TikTok.*,Facebook.*",
     "--max-filesize",
     "95M",
+    "--max-downloads",
+    "1",
     "--socket-timeout",
     "15",
     "--retries",
@@ -100,7 +102,7 @@ async function executeDownload(args, directory) {
   const executable = fileURLToPath(
     new URL("../.social-video-bin/yt-dlp", import.meta.url),
   );
-  await new Promise((resolve, reject) => {
+  return await new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
       stdio: ["ignore", "ignore", "pipe"],
       detached: true,
@@ -137,10 +139,10 @@ async function executeDownload(args, directory) {
         checking = false;
       }
     }, 500);
-    const finish = (error) => {
+    const finish = (error, outcome) => {
       clearTimeout(timeout);
       clearInterval(monitor);
-      error ? reject(error) : resolve();
+      error ? reject(error) : resolve(outcome);
     };
     child.stderr.on("data", (chunk) => {
       stderr = (stderr + chunk).slice(-6000);
@@ -148,20 +150,20 @@ async function executeDownload(args, directory) {
     child.on("error", () =>
       finish(new Error("The video downloader is not available.")),
     );
-    child.on("close", (code) =>
-      finish(
-        code === 0 && !limitError
-          ? null
-          : new Error(
-              limitError ||
-                (/private|login|log in|sign in|cookies|unavailable|not available|not found/i.test(
-                  stderr,
-                )
-                  ? "The platform did not expose a public downloadable file."
-                  : "The platform could not supply a downloadable video."),
-            ),
-      ),
-    );
+    child.on("close", (code) => {
+      if (limitError) return finish(new Error(limitError));
+      // A mixed album can report photo-entry errors after successfully saving
+      // a video. Validate the completed file below rather than discarding it.
+      const error =
+        code === 0
+          ? ""
+          : /private|login|log in|sign in|cookies|unavailable|not available|not found/i.test(
+                stderr,
+              )
+            ? "The platform did not expose a public downloadable file."
+            : "The post did not supply a downloadable video.";
+      finish(null, { error });
+    });
   });
 }
 
@@ -172,12 +174,17 @@ export async function importSubmittedSocialVideo(
   const source = socialVideoSource(raw);
   const directory = await mkdtemp(join(tmpdir(), "tsc-social-video-"));
   try {
-    await run(downloaderArguments(source, directory), directory);
+    const outcome = await run(
+      downloaderArguments(source, directory),
+      directory,
+    );
     const files = (await readdir(directory)).filter((name) =>
       /^video\.(?:mp4|mov|webm|m4v)$/i.test(name),
     );
     if (files.length !== 1)
-      throw new Error("The platform did not provide one playable video.");
+      throw new Error(
+        outcome?.error || "The platform did not provide one playable video.",
+      );
     const path = join(directory, files[0]);
     const stat = await lstat(path);
     if (!stat.isFile() || stat.size === 0 || stat.size > SOCIAL_VIDEO_LIMIT)

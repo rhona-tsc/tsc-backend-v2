@@ -31,7 +31,7 @@ export function mergeSocialHighlightSubmissions(submitted, previous = []) {
       url,
       title: text(item.title),
       tag: text(item.tag || item.title).slice(0, 60),
-      visible: item.visible !== false,
+      visible: prior?.visible !== false && item.visible !== false,
     };
     if (!unchanged)
       Object.assign(row, {
