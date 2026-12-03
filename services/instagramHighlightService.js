@@ -56,7 +56,8 @@ export async function buildInstagramHighlights(media, { musicianId, upload, exis
       providerMediaId: id,
       mediaUrl: saved.secure_url, thumbnailUrl,
       mediaType: isVideo ? 'video' : 'image', platform: 'instagram', visible: previous?.visible !== false,
-      importedAt: now, moderationStatus: previous?.moderationStatus || 'approved', moderatedAt: previous?.moderatedAt || now,
+      vetting: previous?.vetting || null,
+      importedAt: now, moderationStatus: previous?.moderationStatus || (isVideo ? 'pending' : 'approved'), moderatedAt: previous?.moderatedAt || (isVideo ? null : now),
     };
   };
   // Video encoding can take seconds per clip. Bound concurrency while retaining
