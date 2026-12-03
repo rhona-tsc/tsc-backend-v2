@@ -73,3 +73,8 @@ test('agency settlement is explained before the gig and overdue updates continue
 
 test('PAYE notices explain band cash status without applying contractor timing to Ewan',()=>{const row={bookingRef:'TEST',agent:'Encore',eventDateISO:'2026-12-05',invoiceDueDateISO:'2026-12-10'};const message=bandNoticeForRecipient(nextBandBalanceUpdate(row,null,'2026-12-03'),{musicianId:'6a05f1a00358e40a87adb33d'});assert.match(message.body,/does not apply to you/);assert.doesNotMatch(message.body,/Your agreed performance fee/);});
 test('an audited correction can remove a mistaken funds-received status',()=>{assert.equal(performanceFundsReceived({payments:{invoicePaid:true,performanceFundsReceived:false,performanceFundsReceiptReference:'Correction after checking bank'}}),false);});
+
+test('historical or already settled bookings do not promise a second Monday payment',()=>{
+ const historical=musicianPaymentNotice({eventDateISO:'2026-10-29',payments:{invoicePaid:true}},'2026-12-03');assert.match(historical.timing,/Historical booking/);assert.doesNotMatch(historical.timing,/Planned Monday payment/);
+ const paid=musicianPaymentNotice({eventDateISO:'2026-12-05',assignedMusicians:[{musicianId:'a',status:'confirmed',fee:200}],payments:{bandPayments:[{musicianId:'a',amount:200,status:'paid'}]}},'2026-12-07');assert.match(paid.timing,/recorded as sent/);
+});

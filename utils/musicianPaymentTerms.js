@@ -33,6 +33,15 @@ export function musicianPaymentNotice(row, asOf = new Date()) {
   const ids = [...new Set(roster.filter(m => !isPayeMusician(m)).map(m => String(m.musicianId)))].sort();
   const complete = !row.bandSize || new Set(roster.map(m => String(m.musicianId))).size >= Number(row.bandSize);
   const agreementCurrent = complete && agreed?.version === MONDAY_PAYMENT_TERMS_VERSION && agreed.participantIds?.length && [...agreed.participantIds].sort().join(',') === ids.join(',') && agreed.eventDate === eventDate;
+  const contractors = roster.filter(m => !isPayeMusician(m));
+  const allPaid = row.payments?.bandPaymentsSent === true || contractors.length > 0 && contractors.every(member => {
+    if (member.paymentStatus === 'paid') return true;
+    const samePerson = contractors.filter(m => String(m.musicianId) === String(member.musicianId));
+    const owed = samePerson.reduce((sum, m) => sum + Number(m.totalFee || Number(m.fee || 0) + Number(m.travelFee || 0)), 0);
+    const paid = (row.payments?.bandPayments || []).filter(p => String(p.musicianId) === String(member.musicianId) && p.status !== 'failed').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    return owed > 0 && paid >= owed;
+  });
+  const historical = eventDate && eventDate < '2026-11-30' && !agreementCurrent;
   const expectedFundsDate = localISO(row.agreedClientPaymentDateISO || row.invoiceDueDateISO);
   const firstMonday = mondayAfterGig(eventDate), today = localISO(asOf);
   const readinessDate = received ? receivedDate : expectedFundsDate;
@@ -42,7 +51,7 @@ export function musicianPaymentNotice(row, asOf = new Date()) {
     agreementStatus: agreementCurrent ? 'agreed' : 'agreement_required', fundsReceived: received, expectedFundsDate, plannedMonday: planned,
     arrangement: agencyAfterEvent ? 'Agency settlement after the performance' : 'Client payment received by TSC before the payment run',
     fundsStatus: received ? 'Performance funds received by TSC' : 'Performance funds not yet confirmed as received by TSC',
-    timing: received ? `Planned Monday payment run: ${planned || 'date to confirm'}. Bank approval is required before payment is sent.` : `Waiting for performance funds. ${expectedFundsDate ? `Expected receipt date: ${expectedFundsDate}. ` : ''}The next Monday payment run after receipt is provisional until the funds arrive.`,
+    timing: allPaid ? 'Contractor payments are recorded as sent for this booking. PAYE payroll remains separate.' : historical ? 'Historical booking: refer to your existing musician agreement and recorded payments. This new Monday schedule does not automatically change earlier agreements.' : received ? `Planned Monday payment run: ${planned || 'date to confirm'}. Bank approval is required before payment is sent.` : `Waiting for performance funds. ${expectedFundsDate ? `Expected receipt date: ${expectedFundsDate}. ` : ''}The next Monday payment run after receipt is provisional until the funds arrive.`,
     agreementNote: agreementCurrent ? 'The current confirmed band has agreed these musician payment terms.' : 'This is the proposed Monday payment arrangement. It does not replace different existing musician terms without agreement. Please ask TSC to confirm any difference before performing.',
     clientExtension: row.agreedClientPaymentDateISO ? `The band-approved client payment date recorded for this booking is ${row.agreedClientPaymentDateISO}.` : '' };
 }
