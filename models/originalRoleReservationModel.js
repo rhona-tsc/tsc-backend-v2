@@ -6,7 +6,7 @@ const schema = new mongoose.Schema({
     agreementAcceptanceId: { type: mongoose.Schema.Types.ObjectId, ref: "originalagreementacceptance" },
   roleKey: { type: String, required: true },
   seatNumber: { type: Number, min: 1, max: 3, required: true },
-  state: { type: String, enum: ['waiting', 'activated', 'released', 'cancelled'], default: 'waiting', index: true },
+  state: { type: String, enum: ['waiting', 'awaiting_agreement', 'activated', 'released', 'cancelled'], default: 'waiting', index: true },
   anonymous: { type: Boolean, default: false },
   creditName: { type: String, default: '' },
   assignedByOwner: { type: Boolean, default: false },

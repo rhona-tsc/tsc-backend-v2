@@ -1,3 +1,4 @@
+import { originalAdvanceNeedsAgreement } from './originalsAdvanceAgreementService.js';
 const key = value => String(value || '').trim().toLowerCase();
 const validDate = value => value && Number.isFinite(new Date(value).getTime());
 
@@ -32,7 +33,7 @@ export const originalRoleProgress = ({ project, rounds = [], reservations = [], 
       isOwn: Boolean(viewerId && String(reservation.musicianId) === String(viewerId)),
     })).sort((a, b) => a.slotNumber - b.slotNumber);
     const active = slots.some(item => item.state === 'active');
-    const advanceCount = futureReservations.filter(item => item.state === 'waiting' && key(item.roleName) === key(role.name)).length;
+    const advanceCount = futureReservations.filter(item => item.state === 'waiting' && !originalAdvanceNeedsAgreement(item) && key(item.roleName) === key(role.name)).length;
     return {
       canReserveAhead: !accepted && !isCurrent && ['live', 'foundation_open', 'role_round_open', 'owner_review'].includes(project.state),
       advanceCount, advancePlacesRemaining: Math.max(0, 3 - advanceCount), name: role.name, isCurrent, recordingOrder: role.recordingOrder ?? null,

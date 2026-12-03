@@ -1,5 +1,5 @@
 import { getOriginalAgreement, recordOriginalAgreement } from "../services/originalsAgreementService.js";
-import { activateOriginalRoleReservations } from "../services/originalsReservationService.js";
+import { activateOriginalRoleReservations, createOriginalRecordingReservation } from "../services/originalsReservationService.js";
 import Project from '../models/originalProjectModel.js';
 import Round from '../models/originalRoundModel.js';
 import Reservation from '../models/originalReservationModel.js';
@@ -7,6 +7,7 @@ import Future from '../models/originalRoleReservationModel.js';
 import Notification from '../models/originalNotificationModel.js';
 import { canManageOriginalProject, getOriginalsUserId } from '../services/originalsPolicyService.js';
 import { roleKey, eligibleRoundRoles } from '../services/originalsReservationService.js';
+import { releaseUnsignedOriginalAdvancePlaces } from '../services/originalsAdvanceAgreementService.js';
 export async function reserveFutureOriginalRole(req, res) {
   try {
     const project = await Project.findById(req.params.id).lean();
@@ -18,6 +19,7 @@ export async function reserveFutureOriginalRole(req, res) {
     const { default: Submission } = await import('../models/originalSubmissionModel.js');
     if (await Submission.exists({ projectId: project._id, roleName: role.name, state: 'accepted' })) return res.status(409).json({ success: false, message: 'This role already has an approved recording' });
     const musicianId = getOriginalsUserId(req.user);
+    await releaseUnsignedOriginalAdvancePlaces(project._id);
     const existing = await Future.findOne({ projectId: project._id, musicianId, roleKey: roleKey(role.name), state: 'waiting' }).lean();
     if (existing) return res.status(409).json({ success: false, message: 'You already have an advance place for this role.' });
     const anonymous = req.body.anonymous === true, creditName = String(req.body.creditName || '').trim();
@@ -43,10 +45,11 @@ export async function reserveFutureOriginalRole(req, res) {
 export async function releaseFutureOriginalRole(req, res) {
   try {
   const musicianId = getOriginalsUserId(req.user);
-  const own = await Future.findOne({ _id: req.params.futureId, projectId: req.params.id, musicianId, state: 'waiting' }).lean();
+  const pendingStates = { $in: ['waiting', 'awaiting_agreement'] };
+  const own = await Future.findOne({ _id: req.params.futureId, projectId: req.params.id, musicianId, state: pendingStates }).lean();
   const project = !own && await Project.findById(req.params.id).lean();
   const permission = own ? { musicianId } : project && canManageOriginalProject(project, req.user) ? { assignedByOwner: true } : { musicianId };
-  const reservation = await Future.findOneAndUpdate({ _id: req.params.futureId, projectId: req.params.id, ...permission, state: 'waiting' }, { $set: { state: 'released' } }, { new: true }).lean();
+  const reservation = await Future.findOneAndUpdate({ _id: req.params.futureId, projectId: req.params.id, ...permission, state: pendingStates }, { $set: { state: 'released' } }, { new: true }).lean();
   if (!reservation) return res.status(409).json({ success: false, message: 'This reservation is no longer waiting. Refresh the project; if its round has opened, release the recording reservation instead.' });
   return res.json({ success: true, reservation });
   } catch { return res.status(500).json({ success: false, message: "Could not release this advance place" }); }
@@ -70,14 +73,38 @@ export function getOriginalReservationAgreements(_req, res) {
 export async function renewFutureOriginalAgreement(req, res) {
   try {
     const musicianId = getOriginalsUserId(req.user);
-    const existing = await Future.findOne({ _id: req.params.futureId, projectId: req.params.id, musicianId, state: 'waiting' }).lean();
+    const existing = await Future.findOne({ _id: req.params.futureId, projectId: req.params.id, musicianId, state: { $in: ['waiting', 'awaiting_agreement'] } }).lean();
     if (!existing) return res.status(409).json({ success: false, message: 'This advance place is no longer waiting. Refresh the project.' });
     const project = await Project.findById(req.params.id).lean();
+    if (!project || !['live','foundation_open','role_round_open','owner_review'].includes(project.state) || !(project.requestedRoles || []).some(role => roleKey(role.name) === roleKey(existing.roleName)) || req.originalMembership?.blockedRoles.includes(roleKey(existing.roleName))) return res.status(409).json({ success: false, message: 'This part is no longer available to reserve.' });
+    const { default: Submission } = await import('../models/originalSubmissionModel.js');
+    if (await Submission.exists({ projectId: project._id, roleName: existing.roleName, state: 'accepted' })) return res.status(409).json({ success: false, message: 'This part already has an approved recording.' });
+    await releaseUnsignedOriginalAdvancePlaces(project._id);
     const agreement = await recordOriginalAgreement({ input: req.body.agreement, projectId: req.params.id, projectTitle: project?.title || '', musicianId, roleName: existing.roleName });
+    const round = project.currentRoundId ? await Round.findById(project.currentRoundId).lean() : null;
+    if (round && eligibleRoundRoles(round).some(role => roleKey(role) === roleKey(existing.roleName))) {
+      // Claim against a simultaneous withdrawal before allocating a real seat.
+      const claimed = await Future.findOneAndUpdate({ _id: existing._id, musicianId, state: { $in: ['waiting', 'awaiting_agreement'] } }, { $set: { state: 'activated', agreementAcceptanceId: agreement._id, agreementVersion: agreement.version, agreementTextHash: agreement.textHash } }, { new: true }).lean();
+      if (!claimed) return res.status(409).json({ success: false, message: 'This interest has changed. Refresh before requesting a place.' });
+      try {
+        const { reservation: recording } = await createOriginalRecordingReservation({ round, musicianId, roleName: existing.roleName, anonymous: existing.anonymous, creditName: existing.creditName, agreementAcceptanceId: agreement._id, futureReservationId: existing._id });
+        await Future.updateOne({ _id: existing._id, state: 'activated', activeReservationId: null }, { $set: { activeReservationId: recording._id } });
+        return res.json({ success: true, reservation: { ...claimed, activeReservationId: recording._id }, recordingReservation: recording });
+      } catch (error) {
+        await Future.updateOne({ _id: existing._id, state: 'activated', activeReservationId: null }, { $set: { state: 'awaiting_agreement' } });
+        throw error;
+      }
+    }
     // Retain the old acceptance in the append-only evidence collection.
-    const reservation = await Future.findOneAndUpdate({ _id: existing._id, musicianId, state: 'waiting' }, { $set: { agreementAcceptanceId: agreement._id, agreementVersion: agreement.version, agreementTextHash: agreement.textHash } }, { new: true }).lean();
+    let reservation;
+    for (let seatNumber = 1; seatNumber <= 3; seatNumber++) {
+      try {
+        reservation = await Future.findOneAndUpdate({ _id: existing._id, musicianId, state: { $in: ['waiting', 'awaiting_agreement'] } }, { $set: { state: 'waiting', seatNumber, agreementAcceptanceId: agreement._id, agreementVersion: agreement.version, agreementTextHash: agreement.textHash } }, { new: true }).lean();
+        break;
+      } catch (error) { if (error.code !== 11000) throw error; }
+    }
+    if (!reservation) return res.status(409).json({ success: false, message: 'No advance place is available, or this interest has changed. Refresh to check the current places.' });
     if (!reservation) return res.status(409).json({ success: false, message: 'This place has changed. Refresh the project.' });
-    const round = project?.currentRoundId ? await Round.findById(project.currentRoundId).lean() : null;
     if (project && round) await activateOriginalRoleReservations({ project, round });
     return res.json({ success: true, reservation });
   } catch (error) { return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Could not save agreement acceptance', code: error.code }); }

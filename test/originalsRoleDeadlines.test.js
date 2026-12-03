@@ -61,7 +61,7 @@ test('advance places and unreserved roles have no invented date or newly started
   const [vocal, , bass] = originalRoleProgress(data, now);
   assert.equal(vocal.timingState, 'awaiting_reservation');
   assert.equal(bass.timingState, 'future_round');
-  assert.equal(bass.advanceCount, 1);
+  assert.equal(bass.advanceCount, 0);
   assert.deepEqual(bass.slots, []);
   assert.equal(JSON.stringify(data), before);
 });

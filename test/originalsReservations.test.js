@@ -27,6 +27,7 @@ test.beforeEach(t=>{
  t.mock.method(Acceptance,'create',async data=>{const row={_id:`agreement-${acceptances.size+1}`,...data};acceptances.set(row._id,row);return row;});
  t.mock.method(Acceptance,'findById',id=>({lean:async()=>acceptances.get(String(id))||null}));
  t.mock.method(Notification,'updateOne',async()=>({}));
+ t.mock.method(Future,'updateOne',async()=>({matchedCount:1}));
 });
 async function acceptedFor(musicianId=player,roleName='Bass',type='contributor') {
  const current=getOriginalAgreement(type);
@@ -64,6 +65,39 @@ test('a released place can be reserved again and a new recording reservation has
 test('legacy reservations without seat numbers still consume capacity',async t=>{
  slotStore(t,[{_id:'legacy',musicianId:'old',state:'active'}]);const{reservation}=await createOriginalRecordingReservation({round,musicianId:player,roleName:'Bass',now});assert.equal(reservation.seatNumber,2);
 });
+test('unsigned and stale preferred interests cannot consume any of the three recording places',async t=>{
+ const rows=slotStore(t);
+ const stale=await acceptedFor('old-player');stale.version='old';
+ const interests=[{_id:'unsigned',projectId,musicianId:'unsigned-player',roleName:'Bass',state:'waiting',assignedByOwner:true},{_id:'stale',projectId,musicianId:'old-player',roleName:'Bass',state:'waiting',assignedByOwner:true,agreementAcceptanceId:stale._id}];
+ t.mock.method(Future,'find',()=>({sort:()=>({lean:async()=>interests.filter(item=>item.state==='waiting')})}));
+ t.mock.method(Future,'updateOne',async(filter,update)=>{Object.assign(interests.find(item=>item._id===filter._id),update.$set);});
+ for(const musicianId of ['first','second','third']) await createOriginalRecordingReservation({round,musicianId,roleName:'Bass',now});
+ assert.equal(rows.length,3);assert.deepEqual(rows.map(item=>item.seatNumber),[1,2,3]);
+ assert.ok(interests.every(item=>item.state==='awaiting_agreement'));assert.equal(acceptances.get(stale._id).version,'old');
+});
+test('renewed future interest claims another free seat after a collision instead of taking someone else’s place',async t=>{
+ const { renewFutureOriginalAgreement }=await import('../controllers/originalsReservationsController.js');
+ const waiting={_id:'interest',projectId,musicianId:player,roleName:'Bass',state:'awaiting_agreement'};
+ t.mock.method(Future,'findOne',()=>({lean:async()=>waiting}));
+ t.mock.method(Project,'findById',()=>({lean:async()=>project}));
+ t.mock.method(Round,'findById',()=>({lean:async()=>({...round,roleName:'Vocal'})}));
+ t.mock.method(Submission,'exists',async()=>false);
+ const seats=[];
+ t.mock.method(Future,'findOneAndUpdate',(_query,update)=>({lean:async()=>{seats.push(update.$set.seatNumber);if(update.$set.seatNumber===1)throw Object.assign(new Error('occupied'),{code:11000});return{...waiting,...update.$set};}}));
+ const res=response();await renewFutureOriginalAgreement({params:{id:projectId,futureId:'interest'},user:{id:player},body:{agreement:agreementInput}},res);
+ assert.equal(res.code,200);assert.deepEqual(seats,[1,2]);assert.equal(res.body.reservation.seatNumber,2);assert.equal(res.body.reservation.state,'waiting');
+});
+test('renewing an interest in a full current round does not grant a fourth place or leave a held advance seat',async t=>{
+ const { renewFutureOriginalAgreement }=await import('../controllers/originalsReservationsController.js');
+ const rows=slotStore(t,[1,2,3].map(seatNumber=>({_id:`occupied-${seatNumber}`,seatNumber,musicianId:`other-${seatNumber}`,state:'submitted',slotHeld:true})));
+ const waiting={_id:'interest',projectId,musicianId:player,roleName:'Bass',state:'awaiting_agreement',activeReservationId:null};
+ t.mock.method(Future,'findOne',()=>({lean:async()=>waiting}));
+ t.mock.method(Future,'findOneAndUpdate',(_query,update)=>({lean:async()=>Object.assign(waiting,update.$set)}));
+ t.mock.method(Future,'updateOne',async(_query,update)=>Object.assign(waiting,update.$set));
+ t.mock.method(Project,'findById',()=>({lean:async()=>project}));t.mock.method(Round,'findById',()=>({lean:async()=>round}));t.mock.method(Submission,'exists',async()=>false);
+ const res=response();await renewFutureOriginalAgreement({params:{id:projectId,futureId:'interest'},user:{id:player},body:{agreement:agreementInput}},res);
+ assert.equal(res.code,409);assert.match(res.body.message,/All places/);assert.equal(rows.length,3);assert.equal(waiting.state,'awaiting_agreement');assert.equal(waiting.activeReservationId,null);
+});
 test('closing while a new reservation is created releases its held seat',async t=>{
  const rows=slotStore(t);t.mock.method(Round,'findOneAndUpdate',async()=>null);t.mock.method(Round,'findOne',async()=>null);
  await assert.rejects(createOriginalRecordingReservation({round,musicianId:player,roleName:'Bass',now}),/closed/);assert.equal(rows[0].slotHeld,false);assert.equal(rows[0].state,'cancelled');
@@ -99,7 +133,7 @@ test('opening a role activates its future place once, starts a real 24-hour cloc
 });
 test('musicians can release their own waiting or unsubmitted reservation',async t=>{
  t.mock.method(Future,'findOne',()=>({lean:async()=>({_id:'future',musicianId:player})}));
- t.mock.method(Future,'findOneAndUpdate',query=>({lean:async()=>{assert.equal(query.musicianId,player);assert.equal(query.state,'waiting');return{_id:'future',state:'released'};}}));
+ t.mock.method(Future,'findOneAndUpdate',query=>({lean:async()=>{assert.equal(query.musicianId,player);assert.deepEqual(query.state,{$in:['waiting','awaiting_agreement']});return{_id:'future',state:'released'};}}));
  const waiting=response();await releaseFutureOriginalRole({params:{id:projectId,futureId:'future'},user:{id:player}},waiting);assert.equal(waiting.code,200);
  t.mock.method(Reservation,'findOneAndUpdate',query=>({lean:async()=>{assert.equal(query.musicianId,player);assert.equal(query.state,'active');return null;}}));
  const submitted=response();await releaseOriginalReservation({params:{reservationId:'submitted'},user:{id:player}},submitted);assert.equal(submitted.code,409);
@@ -197,8 +231,9 @@ test('mix and master rounds require their own current agreement',async t=>{
 test('a waiting musician can accept renewed terms without erasing earlier evidence or starting an unrelated round',async t=>{
  const { renewFutureOriginalAgreement }=await import('../controllers/originalsReservationsController.js');
  const old=await acceptedFor();old.version='old';const waiting={_id:'future',projectId,musicianId:player,roleName:'Bass',state:'waiting',agreementAcceptanceId:old._id};
- t.mock.method(Future,'findOne',query=>({lean:async()=>{assert.equal(query.musicianId,player);assert.equal(query.projectId,projectId);assert.equal(query.state,'waiting');return waiting;}}));
- t.mock.method(Future,'findOneAndUpdate',(query,update)=>({lean:async()=>{assert.equal(query.state,'waiting');Object.assign(waiting,update.$set);return waiting;}}));
+ t.mock.method(Future,'findOne',query=>({lean:async()=>{assert.equal(query.musicianId,player);assert.equal(query.projectId,projectId);assert.deepEqual(query.state,{$in:['waiting','awaiting_agreement']});return waiting;}}));
+ t.mock.method(Future,'findOneAndUpdate',(query,update)=>({lean:async()=>{assert.deepEqual(query.state,{$in:['waiting','awaiting_agreement']});Object.assign(waiting,update.$set);return waiting;}}));
+ t.mock.method(Submission,'exists',async()=>false);
  t.mock.method(Project,'findById',()=>({lean:async()=>project}));t.mock.method(Round,'findById',()=>({lean:async()=>({...round,roleName:'Vocal'})}));t.mock.method(Future,'find',()=>({sort:()=>({lean:async()=>[]})}));
  const clock=t.mock.method(Round,'findOneAndUpdate',()=>assert.fail('no matching round may start'));
  const res=response();await renewFutureOriginalAgreement({params:{id:projectId,futureId:'future'},user:{id:player},body:{agreement:agreementInput}},res);
