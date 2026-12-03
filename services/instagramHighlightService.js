@@ -1,5 +1,12 @@
 const sourceKey = value => String(value || '').match(/\/social\/instagram\/([A-Za-z0-9_-]+)(?:\.[a-z0-9]+)?(?:\?|$)/i)?.[1] || '';
 
+const postCode = value => {
+  try {
+    const url = new URL(String(value || ''));
+    return /(?:^|\.)instagram\.com$/.test(url.hostname) ? url.pathname.match(/^\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/)?.[1] || '' : '';
+  } catch { return ''; }
+};
+
 const instagramMediaUrl = raw => {
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !/(?:^|\.)(?:cdninstagram\.com|fbcdn\.net)$/.test(url.hostname)) {
@@ -12,7 +19,9 @@ const instagramMediaUrl = raw => {
 // never needs an Instagram player, session, username or outbound profile link.
 export async function buildInstagramHighlights(media, { musicianId, upload, existingPosts = [] }) {
   const posts = [];
-  const items = media.flatMap(item => item.media_type === 'CAROUSEL_ALBUM' && item.children?.data?.length ? item.children.data : [item]);
+  const reusedIds = new Set();
+  const items = media.flatMap(item => item.media_type === 'CAROUSEL_ALBUM' && item.children?.data?.length
+    ? item.children.data.map(child => ({ ...child, parentPermalink: item.permalink })) : [item]);
   for (const item of items) {
     const isVideo = String(item.media_type).toUpperCase() === 'VIDEO';
     const source = item.media_url;
@@ -22,7 +31,11 @@ export async function buildInstagramHighlights(media, { musicianId, upload, exis
     const mediaUrl = instagramMediaUrl(source);
     if (!/^[A-Za-z0-9_-]+$/.test(String(item.id || ''))) throw new Error('Instagram returned an invalid media identifier');
     const id = String(item.id);
-    const previous = existingPosts.find(post => String(post.providerMediaId || sourceKey(post.mediaUrl)) === id);
+    const shortcode = postCode(item.permalink || item.parentPermalink);
+    const previous = existingPosts.find(post => String(post.providerMediaId || sourceKey(post.mediaUrl)) === id ||
+      (shortcode && (postCode(post.url) === shortcode || sourceKey(post.mediaUrl) === shortcode)));
+    const reuseId = previous?._id && !reusedIds.has(String(previous._id));
+    if (reuseId) reusedIds.add(String(previous._id));
     const saved = await upload(mediaUrl, {
       resource_type: isVideo ? 'video' : 'image',
       public_id: `musicians/${musicianId}/social/instagram/${id}`,
@@ -36,7 +49,7 @@ export async function buildInstagramHighlights(media, { musicianId, upload, exis
       : saved.secure_url;
     const now = new Date();
     posts.push({
-      ...(previous?._id ? { _id: previous._id } : {}),
+      ...(reuseId ? { _id: previous._id } : {}),
       title: previous?.title || '', tag: previous?.tag || 'Performance highlight', url: previous?.url || '',
       providerMediaId: id,
       mediaUrl: saved.secure_url, thumbnailUrl,

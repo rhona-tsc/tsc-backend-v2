@@ -27,3 +27,9 @@ test('unsupported hosts, unsafe source identifiers and failed storage do not pro
  await assert.rejects(buildInstagramHighlights([{...item,id:'../bad'}],{upload:()=>assert.fail('must not upload')}),/invalid media identifier/);
  await assert.rejects(buildInstagramHighlights([item],{musicianId:'m',upload:async()=>({})}),/video could not be saved/);
 });
+test('manual post reviews also survive connecting an account, including hidden carousel videos',async()=>{
+ const prior={_id:'reviewed',url:'https://www.instagram.com/reel/source/?tracking=old',visible:false,moderationStatus:'rejected'};
+ const posts=await buildInstagramHighlights([{media_type:'CAROUSEL_ALBUM',permalink:item.permalink,children:{data:[{...item,permalink:''},{...item,id:'reel2',permalink:''}]}}],{musicianId:'m',upload:uploaded,existingPosts:[prior]});
+ assert.equal(posts.length,2);assert.ok(posts.every(p=>p.visible===false&&p.moderationStatus==='rejected'));
+ assert.equal(posts.filter(p=>p._id==='reviewed').length,1);
+});
