@@ -37,6 +37,7 @@ export function vettingDecision(assessments) {
 }
 async function audioBytes(url) {
   const res = await fetch(url, {signal:AbortSignal.timeout(90000), redirect:'error'});
+  if (res.status === 400 && /No audio channel detected/i.test(res.headers.get('x-cld-error') || '')) throw Object.assign(new Error('This clip has no audio track. Supply a version with sound before publishing it.'), {code:'VIDEO_NO_AUDIO'});
   if (!res.ok || !/^(audio\/|application\/octet-stream)/.test(res.headers.get('content-type') || '')) throw new Error('The complete audio track could not be read');
   const limit=8*1024*1024;
   if (Number(res.headers.get('content-length')) > limit) throw new Error('Audio track is too large for automatic review');

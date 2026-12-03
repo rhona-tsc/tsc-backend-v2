@@ -30,7 +30,7 @@ export async function processHighlightVetting(job,{vet=vetHostedHighlight}={}){
   await markPost(job.musicianId,post._id,post.mediaUrl,{vetting:{status:'processing',summary:'Checking video frames and complete audio',mediaUrl:post.mediaUrl,policyVersion:VETTING_POLICY}});
   let result;
   try{result=await vet({mediaUrl:post.mediaUrl,musicianId:String(job.musicianId),cloudinary});}
-  catch(error){result={status:'error',summary:String(error.message||'Automatic checking failed').slice(0,600),policyVersion:VETTING_POLICY};}
+  catch(error){result={status:error.code === 'VIDEO_NO_AUDIO' ? 'held' : 'error',summary:String(error.message||'Automatic checking failed').slice(0,600),...(error.code === 'VIDEO_NO_AUDIO' ? {flags:[{type:'technical',evidence:'No audio track',seconds:0}]} : {}),policyVersion:VETTING_POLICY};}
   if(!await jobs.exists({_id:job._id,status:'processing',leaseId:job.leaseId}))return;
   const now=new Date();
   const {assessments,...display}=result;

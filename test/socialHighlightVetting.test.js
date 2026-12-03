@@ -38,3 +38,8 @@ test('unreadable audio fails closed before any model approval',async()=>{
   const oldFetch=global.fetch;global.fetch=async()=>new Response('not audio',{status:404});
   try{await assert.rejects(vetHostedHighlight({mediaUrl:url,musicianId,cloudinary:mockCloud,client:{chat:{completions:{create:async()=>{throw new Error('should not call');}}}}}),/audio track could not be read/);}finally{global.fetch=oldFetch;}
 });
+
+test('a silent source is explicitly held without pretending to analyse audio',async()=>{
+ const oldFetch=global.fetch;global.fetch=async()=>new Response(null,{status:400,headers:{'x-cld-error':'Cannot output audio. No audio channel detected'}});
+ try{await assert.rejects(vetHostedHighlight({mediaUrl:url,musicianId,cloudinary:mockCloud,client:{chat:{completions:{create:async()=>assert.fail('must not call')}}}}),e=>e.code==='VIDEO_NO_AUDIO');}finally{global.fetch=oldFetch;}
+});
