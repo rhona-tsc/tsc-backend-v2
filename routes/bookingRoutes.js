@@ -1,4 +1,5 @@
 import { musicianCancellationNotice } from "../utils/musicianCancellationPolicy.js";
+import { hasBookedDJ } from '../utils/eventDetailsReminderVariant.js';
 import { musicianPaymentNotice } from '../utils/musicianPaymentTerms.js';
 import { getSectionAttachments } from "../utils/eventSheetAttachments.js";
 import {
@@ -242,7 +243,7 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
             ...(plain?.bookingDetails || {}),
             ...board.bookingDetails,
           },
-          djServicesBooked: Boolean(board.bookingDetails.djServicesBooked),
+          djServicesBooked: hasBookedDJ(board),
           playlistService: board.bookingDetails.playlistService || "",
         }
       : {}),

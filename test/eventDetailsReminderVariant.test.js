@@ -17,6 +17,7 @@ test('playlist-only bookings keep their saved standard reminders and service mus
   assert.equal(hasBookedDJ({bookingDetails:{playlistService:'manned_playlist'}}),false);
   assert.equal(hasBookedDJ({bookingDetails:{playlistService:'spotify_playlist'}}),false);
   assert.equal(hasBookedDJ({bookingDetails:{playlistService:'pro_dj'}}),true);
+  assert.equal(hasBookedDJ({bookingDetails:{playlistService:'manned_playlist',djServicesBooked:true}}),true);
   assert.equal(selectEventDetailsReminderRule({},37,rules),rules[0]);
   assert.throws(()=>selectEventDetailsReminderRule(row,37,rules.slice(0,2)),/saved Advanced DJ/);
 });

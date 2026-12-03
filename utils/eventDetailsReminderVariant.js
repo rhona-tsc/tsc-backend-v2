@@ -1,5 +1,6 @@
 const clean=value=>String(value||'').trim();
 export const hasBookedDJ = (row={}) => {
+  if (row.bookingDetails?.djServicesBooked === true || row.djServicesBooked === true || row.bookedDj === true || row.djBooked === true) return true;
   const items=Array.isArray(row.actsSummary)?row.actsSummary:[];
   const extras=[...(Array.isArray(row.extras)?row.extras:[]),...(Array.isArray(row.bookingDetails?.extras)?row.bookingDetails.extras:[]),...items.flatMap(item=>item.selectedExtras||[])];
   return /band[\s_-]*member[\s_-]*dj|pro[\s_-]*dj|\bdj_member\b/i.test([
