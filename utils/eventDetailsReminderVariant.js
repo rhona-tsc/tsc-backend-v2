@@ -17,7 +17,7 @@ export function selectEventDetailsReminderRule(row, number, rules=[]) {
   if(!dj?.body)throw Error('The saved Advanced DJ Requests reminder template is missing.');
   const today=Number(number)===38;
   let body=String(dj.body);
-  if(today)body=body.replace(/due next week on \{pulse\.date3\}/gi,'due today').replace(/by this date too/gi,'by today');
+  if(today)body=body.replace(/due next week on \{pulse\.date3\}/gi,'due today').replace(/by this date too/gi,'by today').replace(/by this date also/gi,'by today also');
   body=body.replaceAll('{pulse.text7}','{{client_first_name}}').replaceAll('{pulse.date3}','{{invoice_due_date}}')
     .replaceAll('{pulse.dropdown}',clean(row.actName||row.actTscName)||'the band').replaceAll('{pulse.link}','{{client_event_sheet_link}}');
   body=body.replace(/(\[Follow This Link to your Event Sheet\]\([^\n]+\))/,'$1\n{{extras_invoice_reminder}}');

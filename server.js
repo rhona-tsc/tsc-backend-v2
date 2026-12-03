@@ -45,6 +45,7 @@ import listEndpoints from "express-list-endpoints";
 import Stripe from "stripe";
 import { dedupeSelectedSongsForAllMusicians, startDedupeSelectedSongsCron } from "./cron/dedupeSelectedSongsCron.js";
 import connectDB from "./config/mongodb.js";
+import {runDietaryProfileReminders} from './services/musicianDietaryReminderService.js';
 import {startGuidedVoiceWorker} from './services/voiceGuidedIntake.js';
 import {startVoiceVoicemailWorker} from './services/voiceVoicemail.js';
 import connectCloudinary from "./config/connectCloudinary.js";
@@ -785,7 +786,7 @@ app.use("/api/deputy-jobs", deputyJobRouter);
 app.use("/api/email-preferences", musicianEmailPreferencesRoutes);
 app.use("/api/originals", originalsRoutes);
 // Deployment capability only; no roster or musician data is exposed here.
-app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true,paOfferDutySafety:true,cataloguePricingVisibility:true,whatsappDeliveryProgress:true,savedClientAutomationWording:true,djEventDetailsReminders:true}));
+app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true,paOfferDutySafety:true,cataloguePricingVisibility:true,whatsappDeliveryProgress:true,savedClientAutomationWording:true,djEventDetailsReminders:true,bookingFeedbackDecember3:true,musicianDietaryReminders:true}));
 app.use("/api/regular-deputies", regularDeputiesRoutes);
 app.use("/api/venue-email-preferences", venueEmailPreferencesRoutes);
 app.use("/api/venues", venueRoutes);
@@ -974,6 +975,11 @@ cron.schedule("* * * * *", async () => {
   try { await processDependentBookingOffers(); }
   catch (error) { console.error('Dependent booking offer dispatch failed:', error.message); }
 }, { timezone: "Europe/London", noOverlap: true });
+
+cron.schedule('*/15 * * * *',async()=>{
+ if(mongoose.connection.readyState!==1)return;
+ try{const result=await runDietaryProfileReminders();if(result.sent||result.failed)console.log('Dietary profile reminders',result);}catch(error){console.error('Dietary profile reminder check failed',error.message);}
+},{timezone:'Europe/London',noOverlap:true});
 
 cron.schedule("0 * * * *", async () => {
   await runChaseAndEscalation();

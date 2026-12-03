@@ -68,7 +68,7 @@ const isBlockedRemoteAddress = (address) => {
 };
 
 export const getIntroInvoiceUrl = (row) => cleanString(
-  row?.invoicePdfUrl || row?.invoiceUrl || row?.payments?.boardInvoicePdfUrl,
+  (row?.importMetadata?.attachOriginalClientInvoice && row?.importMetadata?.clientInvoicePdfUrl) || row?.invoicePdfUrl || row?.invoiceUrl || row?.payments?.boardInvoicePdfUrl,
 );
 
 export const parseCloudinaryInvoiceUrl = (value, expectedCloudName) => {

@@ -292,7 +292,7 @@ export const automation11Schedule = (row, todayISO) => scheduledWindow({
   plannedISO: balanceDueISO(row),
   todayISO,
   lastISO: isoDate(row?.eventDateISO || row?.eventDate || row?.date),
-  allowLastDay: false,
+  allowLastDay: true,
 });
 
 export const automation30Schedule = (row, todayISO) => {
@@ -462,16 +462,17 @@ const buildBalancePaymentEmail = (row, dueToday) => {
 };
 
 export const buildUnifiedDeadlineEmail=(row,dueToday)=>{
- const due=ordinalDate(row.clientDeadlineISO||balanceDueISO(row));
+ const due=ordinalEventDate(row.clientDeadlineISO||balanceDueISO(row));
  const paid=isBalancePaid(row);
- const subject=`Song requests, event sheet and playlists due ${dueToday?'today':due}${paid?'':' — balance payment reminder'}`;
- const lines=[`Hi ${clientNames(row)},`,
-  `Your song suggestions, ${specialRequestLabel(row)}, completed event sheet${hasBookedDJ(row)?', Advanced DJ Requests and any playlists you would like the DJ to use':' and playlists'} are all due ${dueToday?'today':`on ${due}`}.`,
-  paid?'Your balance is recorded as paid—thank you.':`Your outstanding balance is also due on ${due}. Please use the bank details on your invoice.`,
-  'Please complete any outstanding items. If you have already submitted your details, thank you; you can disregard that part of this reminder.',
-  `Follow This Link to your Event Sheet: ${publicEventSheetUrl(row)}`,
-  'Any questions, please reply to this email.','Warmest wishes,','Rhona ✨'];
- return {subject,text:lines.join('\n\n'),html:emailShell(automationBodyToHtml(lines.join('\n\n')))};
+ const subject=`Automated Reminder: Song Suggestions, Event Sheet${paid?'':' & Balance'} ${dueToday?'Due Today':'Coming Due Soon'}`;
+ const tasks=['Song suggestions',/wedding/i.test(row.eventType||'')?'First dance request':`${specialRequestLabel(row)} request`,'Your completed Event Sheet',...(hasBookedDJ(row)?['Advanced DJ Requests']:[]),'Spotify playlists, if needed',...(!paid?['The outstanding balance']:[])];
+ const intro=`Just a gentle reminder that the following are due ${dueToday?'today':`next week on the ${due}`}:`;
+ const invoice=paid?'Your balance is recorded as paid—thank you.':'Please find your invoice attached, including the bank transfer details.';
+ const disregard=`If you have already completed these details${paid?'':' and paid the balance'}, thank you, and you can disregard this email.`;
+ const call='If you would like to run through your Event Sheet with me over the phone, please feel free to book a slot directly in my calendar: https://calendly.com/thesupremecollective/call';
+ const lines=[`Hi ${clientNames(row)},`,'I hope you are doing well.',intro,tasks.map(t=>`- ${t}`).join('\n'),`[Follow This Link to your Event Sheet](${publicEventSheetUrl(row)})`,invoice,disregard,call,"Any questions, please don't hesitate to reach out.",'Warmest wishes,','Rhona ✨'].filter(Boolean);
+ const html=emailShell([emailParagraph(lines[0]),emailParagraph(lines[1]),emailParagraph(intro),`<ul style="margin:0 0 20px;padding-left:24px;font-size:15px;line-height:1.8;">${tasks.map(t=>`<li>${escapeEmailHtml(t)}</li>`).join('')}</ul>`,emailLink('Follow This Link to your Event Sheet',publicEventSheetUrl(row)),invoice?emailParagraph(invoice):'',emailParagraph(disregard),`<p style="margin:0 0 18px;font-size:15px;line-height:1.8;">${automationBodyToHtml(call)}</p>`,emailParagraph("Any questions, please don't hesitate to reach out."),emailParagraph('Warmest wishes,\nRhona ✨').replace('\n','<br />')].join(''));
+ return {subject,text:lines.join('\n\n'),html};
 };
 
 export const buildAutomation11Email = (row) => {
@@ -1145,7 +1146,7 @@ export const runClientAutomations = async ({
             email={...email,text:email.text?.split(original).join(secure),html:email.html?.split(original).join(escapeEmailHtml(secure))};
           }
         }
-        const linkedInvoice = !extrasOnly && externalClientLink(row, 'invoice');
+        const linkedInvoice = !extrasOnly && row.importMetadata?.invoiceAttachmentPolicy === 'link_only' && externalClientLink(row, 'invoice') && !row.importMetadata?.attachOriginalClientInvoice;
         if (attachInvoice && linkedInvoice) {
           email = {...email, text: email.text.replace(/invoice attached/gi, 'invoice linked below').replace(/attached invoice/gi, 'linked invoice') + `\n\nOpen your invoice: ${linkedInvoice}`, html: email.html.replace(/invoice attached/gi, 'invoice linked below').replace(/attached invoice/gi, 'linked invoice') + emailLink('Open your invoice', linkedInvoice)};
         }

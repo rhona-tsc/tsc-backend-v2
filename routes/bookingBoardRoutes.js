@@ -207,7 +207,7 @@ export const buildIntroEmail = (row) => {
     : "Off Repertoire";
   const paymentParagraph = isEncoreBooking(row)
     ? "Payment for your original booking is arranged through Encore. Any extras agreed separately are invoiced directly."
-    : `Please also find linked below the invoice for the balance, which is due on ${formatEmailBodyDate(balanceDueISO(row))}. The BACS details are on the footer of the attached invoice.`;
+    : `Please also find the balance invoice attached, which is due on ${formatEmailBodyDate(balanceDueISO(row))}. The BACS details are on the footer of the invoice.`;
   const familiarClient = row?.contactRole !== 'agent' && isDirectPaymentSource(row?.agent || row?.source || 'Direct');
   const depositReceived = row?.depositInvoice?.status === 'paid' || Number(row?.payments?.depositChargedAmount || 0) > 0;
   const contractSigned = Boolean(row?.importMetadata?.contractSignedAt || row?.contractSignedAt);
@@ -2871,6 +2871,11 @@ router.post("/", musicianAuth, async (req, res) => {
       const deadlineFields=initialClientDeadlineFields(boardPatch);
       Object.assign(boardPatch,deadlineFields);
       if(deadlineFields.clientDeadlineISO)await Booking.updateOne({_id:booking._id},{$set:deadlineFields});
+    }
+    // New wedding bookings receive the referral sequence by default. Editing an
+    // existing booking must preserve any explicitly saved opt-out.
+    if (!existingBoardRow && isWeddingBooking(boardPatch) && boardPatch.importMetadata?.referralEmailEnabled === undefined) {
+      boardPatch.importMetadata = { ...boardPatch.importMetadata, referralEmailEnabled: true };
     }
     const boardRow = await BookingBoardItem.findOneAndUpdate(
       { bookingRef },

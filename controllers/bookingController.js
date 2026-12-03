@@ -2848,6 +2848,7 @@ async function upsertBoardRowFromBooking(booking) {
         clientDeadlineISO:booking.clientDeadlineISO,
         songSuggestionsDueDateISO:booking.songSuggestionsDueDateISO,
         secureClientUploads:booking.secureClientUploads,
+        'importMetadata.referralEmailEnabled': /wedding/i.test(String(booking.eventType || '')),
         invoiceDueDateISO: balanceDueISO(booking),
       },
       $set: {

@@ -13,7 +13,7 @@ test('new bookings have one due date for songs, final details and payment',()=>{
 });
 test('combined reminders retain details requests when paid and use the saved deadline',()=>{
  const fresh={...row,...initialClientDeadlineFields(row)};const email=buildUnifiedDeadlineEmail({...fresh,balancePaid:true},false);
- assert.match(email.text,/balance is recorded as paid/);assert.match(email.text,/song suggestions/i);assert.match(email.text,/25th March 2027/);
+ assert.match(email.text,/balance is recorded as paid/);assert.match(email.text,/song suggestions/i);assert.match(email.text,/25th of March 2027/);
  assert.match(buildAutomation10Email(fresh).text,/song suggestions/i);
  assert.equal(finalDetailsDueISO({...fresh,importMetadata:{clientEventSheetDueDateISO:'2027-04-15'}}),'2027-04-15');
 });

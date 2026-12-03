@@ -1,0 +1,17 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {buildUnifiedDeadlineEmail,runClientAutomations} from '../services/clientAutomationService.js';
+import {getIntroInvoiceUrl} from '../utils/introInvoiceAttachment.js';
+const row={clientFirstNames:'Test Couple',eventType:'Wedding',clientDeadlineISO:'2027-04-15',performancePlan:'2x60 or 3x40; Pro DJ Service'};
+test('both combined reminders are warm, bulleted, linked, branded and use the booked DJ scenario',()=>{
+ for(const today of [false,true]){const email=buildUnifiedDeadlineEmail(row,today);assert.match(email.subject,today?/Due Today$/:/Coming Due Soon$/);assert.match(email.html,/<ul[^>]*>/);assert.match(email.html,/<li>Advanced DJ Requests<\/li>/);assert.match(email.html,/<li>First dance request<\/li>/);assert.match(email.html,/<li>Spotify playlists, if needed<\/li>/);assert.match(email.html,/>Follow This Link to your Event Sheet<\/a>/);assert.match(email.text,/invoice attached/);assert.match(email.html,/TSC_Signature_2026/);}
+ assert.doesNotMatch(buildUnifiedDeadlineEmail({...row,performancePlan:'3x40 with playlist music'},false).text,/Advanced DJ Requests/);
+});
+test('an original imported invoice PDF takes priority while the legacy invoice link stays stored',()=>{
+ assert.equal(getIntroInvoiceUrl({invoicePdfUrl:'https://example.test/generated.pdf',importMetadata:{attachOriginalClientInvoice:true,clientInvoicePdfUrl:'https://example.test/original.pdf',clientInvoiceUrl:'https://bit.ly/original'}}),'https://example.test/original.pdf');
+});
+test('both payment reminders attach the preserved original invoice even when a legacy link exists',async()=>{
+ const old=process.env.CLIENT_AUTOMATIONS_ENABLED,oldList=process.env.CLIENT_AUTOMATION_EMAIL_ALLOWLIST;process.env.CLIENT_AUTOMATIONS_ENABLED='true';process.env.CLIENT_AUTOMATION_EMAIL_ALLOWLIST='synthetic@example.test';const sent=[],history=[];
+ const booking={_id:'synthetic',bookingRef:'CONTRACT_A88462',clientEmail:'synthetic@example.test',clientFirstNames:'Test',eventType:'Wedding',eventDateISO:'2027-05-27',invoiceDueDateISO:'2027-05-27',siteAutomationsEnabled:true,bandEventSheetUrl:'https://example.test/band',importMetadata:{separateEventDetailsReminders:true,clientInvoiceUrl:'https://bit.ly/original',attachOriginalClientInvoice:true,clientInvoicePdfUrl:'https://example.test/original.pdf'}};
+ const options={bookingModel:{find:()=>({lean:async()=>[booking]})},automationConfigModel:{findOne:()=>({lean:async()=>({rules:[]})})},deliveryModel:{find:()=>({lean:async()=>history}),findOne:async q=>history.find(x=>x.automationKey===q.automationKey),create:async v=>{const r={...v,save:async()=>{}};history.push(r);return r;}},emailSender:async email=>{sent.push(email);return {ok:true}},attachmentBuilder:async b=>{assert.equal(getIntroInvoiceUrl(b),'https://example.test/original.pdf');return [{filename:'original-invoice.pdf',content:Buffer.from('%PDF-synthetic')}];}};
+ try{for(const day of ['2027-05-20','2027-05-27'])await runClientAutomations({...options,now:new Date(day+'T12:00:00Z')});const reminders=sent.filter(x=>/Balance Payment/.test(x.subject));assert.equal(reminders.length,2);assert.ok(reminders.every(x=>x.attachments?.[0].filename==='original-invoice.pdf'&&!x.text.includes('invoice linked below')));}finally{if(oldList===undefined)delete process.env.CLIENT_AUTOMATION_EMAIL_ALLOWLIST;else process.env.CLIENT_AUTOMATION_EMAIL_ALLOWLIST=oldList;if(old===undefined)delete process.env.CLIENT_AUTOMATIONS_ENABLED;else process.env.CLIENT_AUTOMATIONS_ENABLED=old;}
+});
