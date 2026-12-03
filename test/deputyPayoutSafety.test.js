@@ -10,6 +10,7 @@ const { isAutomaticDeputyPayoutEnabled, runDeputyPayoutRelease } =
   await import("../services/deputyPayoutService.js");
 const { default: deputyJobModel } = await import("../models/deputyJobModel.js");
 const { default: musicianModel } = await import("../models/musicianModel.js");
+const { default: BookingBoardItem } = await import('../models/bookingBoardItem.js');
 
 test("automatic deputy payouts are disabled by default", () => {
   assert.equal(isAutomaticDeputyPayoutEnabled({}), false);
@@ -150,4 +151,26 @@ test("an enabled transfer uses a stable Stripe idempotency key", async (t) => {
   assert.equal(result.releasedCount, 1);
   assert.equal(job.payoutStatus, "paid");
   assert.deepEqual(receivedOptions, { idempotencyKey: "deputy-payout-job-123" });
+});
+
+test('the legacy Stripe runner cannot transfer PAYE earnings to Ewan', async t => {
+  const originalFind = deputyJobModel.find, originalLock = deputyJobModel.findOneAndUpdate, originalMusician = musicianModel.findById;
+  t.after(() => { deputyJobModel.find = originalFind; deputyJobModel.findOneAndUpdate = originalLock; musicianModel.findById = originalMusician; });
+  const job = { _id: 'paye-job', bookedMusicianId: '6a05f1a00358e40a87adb33d', releaseOn: new Date('2026-01-01'), deputyNetAmount: 200, currency: 'GBP', paymentEvents: [], async save() {} };
+  deputyJobModel.find = async () => [job]; deputyJobModel.findOneAndUpdate = async () => job;
+  musicianModel.findById = () => ({ lean: async () => ({ _id: job.bookedMusicianId, email: 'ewanneilmcintosh@gmail.com' }) });
+  let transfers = 0;
+  const result = await runDeputyPayoutRelease({ allowTransfers: true, stripeClient: { transfers: { create: async () => { transfers++; throw new Error('PAYE must not reach transfers'); } } } });
+  assert.equal(transfers, 0); assert.equal(result.releasedCount, 0); assert.equal(job.payoutStatus, 'held');
+  assert.equal(result.results[0].reason, 'paye_payroll_only');
+});
+
+test('a cancelled authoritative booking blocks a stale confirmed deputy payout', async t => {
+  const originalFind = deputyJobModel.find, originalLock = deputyJobModel.findOneAndUpdate, originalBoard = BookingBoardItem.findById;
+  t.after(() => { deputyJobModel.find = originalFind; deputyJobModel.findOneAndUpdate = originalLock; BookingBoardItem.findById = originalBoard; });
+  const job = { _id: 'cancelled-job', bookedMusicianId: 'm', automation: { bookingBoardItemId: 'board' }, releaseOn: new Date('2026-01-01'), deputyNetAmount: 200, paymentEvents: [], async save() {} };
+  deputyJobModel.find = async () => [job]; deputyJobModel.findOneAndUpdate = async () => job;
+  BookingBoardItem.findById = () => ({ select: () => ({ lean: async () => ({ status: 'cancelled', bookingStatus: 'confirmed' }) }) });
+  const result = await runDeputyPayoutRelease({ allowTransfers: true, stripeClient: { transfers: { create: async () => assert.fail('must not transfer for a cancelled gig') } } });
+  assert.equal(result.releasedCount, 0); assert.equal(job.payoutStatus, 'cancelled'); assert.equal(result.results[0].reason, 'cancelled_gig');
 });

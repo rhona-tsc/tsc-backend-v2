@@ -3,6 +3,8 @@ import Stripe from "stripe";
 import nodemailer from "nodemailer";
 import deputyJobModel from "../models/deputyJobModel.js";
 import musicianModel from "../models/musicianModel.js";
+import { isPayeMusician, isCancelledPaymentGig } from './musicianPaymentPlanService.js';
+import BookingBoardItem from '../models/bookingBoardItem.js';
 
 const PAYOUT_READY_STATUSES = ["scheduled", "pending"];
 
@@ -370,6 +372,15 @@ const sendInternalFinanceSummary = async ({ transporter, summary }) => {
 };
 
 
+const cancellationHold = async job => {
+  if (isCancelledPaymentGig(job)) return 'cancelled_gig';
+  const boardId = job.automation?.bookingBoardItemId;
+  if (!boardId) return '';
+  const board = await BookingBoardItem.findById(boardId).select('status bookingStatus cancelled cancelledAt').lean();
+  if (!board) return 'linked_booking_missing';
+  return isCancelledPaymentGig(board) ? 'cancelled_gig' : '';
+};
+
 const releaseDeputyPayout = async ({
   job,
   transporter,
@@ -385,6 +396,15 @@ const releaseDeputyPayout = async ({
       skipped: true,
       reason: "job_no_longer_ready",
     };
+  }
+
+  const cancellationReason = await cancellationHold(lockedJob);
+  if (cancellationReason) {
+    lockedJob.payoutStatus = cancellationReason === 'cancelled_gig' ? 'cancelled' : 'held';
+    lockedJob.paymentFailureReason = cancellationReason;
+    pushPaymentEvent(lockedJob, { type: 'manual_adjustment', status: lockedJob.payoutStatus, amount: Number(lockedJob.deputyNetAmount || 0), note: 'Payout blocked by the authoritative booking cancellation check', metadata: { reason: cancellationReason } });
+    await lockedJob.save();
+    return { success: false, skipped: true, reason: cancellationReason, job: lockedJob };
   }
 
   if (!stripeClient) {
@@ -407,6 +427,13 @@ const releaseDeputyPayout = async ({
   }
 
   const musician = await musicianModel.findById(lockedJob.bookedMusicianId).lean();
+  if (isPayeMusician(musician || { musicianId: lockedJob.bookedMusicianId })) {
+    lockedJob.payoutStatus = 'held';
+    lockedJob.paymentFailureReason = 'PAYE earnings are tallied for payroll; excluded from contractor payouts.';
+    pushPaymentEvent(lockedJob, { type: 'manual_adjustment', status: 'held', amount: Number(lockedJob.deputyNetAmount || 0), note: lockedJob.paymentFailureReason, metadata: { reason: 'paye_payroll_only' } });
+    await lockedJob.save();
+    return { success: false, skipped: true, reason: 'paye_payroll_only', job: lockedJob, musician };
+  }
   if (!musician) {
     lockedJob.payoutStatus = "held";
     pushPaymentEvent(lockedJob, {
@@ -600,7 +627,16 @@ export const runDeputyPayoutRelease = async ({
   if (dryRun) {
     const results = [];
     for (const job of readyJobs) {
+      const cancellationReason = await cancellationHold(job);
+      if (cancellationReason) {
+        results.push({ success: false, preview: true, jobId: String(job._id), amount: Number(job.deputyNetAmount || 0), reason: cancellationReason });
+        continue;
+      }
       const musician = await musicianModel.findById(job.bookedMusicianId).lean();
+      if (isPayeMusician(musician || { musicianId: job.bookedMusicianId })) {
+        results.push({ success: false, preview: true, jobId: String(job._id), amount: Number(job.deputyNetAmount || 0), reason: 'paye_payroll_only' });
+        continue;
+      }
       const accountId = normaliseString(musician?.stripeConnect?.accountId || "");
       let validationError = "";
 
