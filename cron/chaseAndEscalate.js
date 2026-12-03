@@ -2,15 +2,12 @@ import { availabilityEnquiryScopeState } from '../services/availabilityEnquirySc
 import {activeAllocationHold} from '../utils/bookingAllocationPolicy.js';
 // cron/chaseAndEscalate.js
 import EnquiryMessage from "../models/EnquiryMessage.js";
-import Musician from "../models/musicianModel.js";
 import AvailabilityModel from "../models/availabilityModel.js";
-import EnquiryBoardItem from "../models/enquiryBoardItem.js";
 import BookingBoardItem from "../models/bookingBoardItem.js";
-import Act from "../models/actModel.js";
-import mongoose from "mongoose";
 import { sendWhatsAppMessage, fetchWhatsAppMessageStatus, toE164 } from "../utils/twilioClient.js";
+import { createBookingReminderRunner } from '../services/bookingReminderService.js';
+import { findMusicianByIdOrSlug } from '../services/musicianIdentityService.js';
 import { createAvailabilityReminderRunner } from "../services/availabilityReminderService.js";
-import { findPriorAvailabilityDecline } from '../services/availabilityPriorDeclines.js';
 import {
   escalateToNextDeputy,
   reconcilePendingRoleOffer,
@@ -19,13 +16,6 @@ import {
 import {
   validAvailabilityRecipientName,
 } from "../utils/enquiryAutomationEligibility.js";
-
-const firstNameFor = async (msg) => {
-  const musician = msg.musicianId
-    ? await Musician.findById(msg.musicianId).select("firstName basicInfo.firstName").lean()
-    : null;
-  return musician?.firstName || musician?.basicInfo?.firstName || "there";
-};
 
 const AVAILABILITY_REMINDER_SID = String(
   process.env.TWILIO_AVAILABILITY_REMINDER_SID ||
@@ -62,7 +52,7 @@ const sendRepeatRequest = async ({ msg, firstName }) => {
     `Role: ${msg.duties || "performance"}. Fee: £${sanitizeFee(msg.fee)}. ` +
     `Reply YES (YESBOOK_${msg.enquiryId}) or NO (NOBOOK_${msg.enquiryId}). 🤍 TSC`;
 
-  await sendWhatsAppMessage({
+  return sendWhatsAppMessage({
     to: String(msg.phone).startsWith("whatsapp:") ? msg.phone : `whatsapp:${msg.phone}`,
     contentSid: process.env.TWILIO_INSTRUMENTALIST_BOOKING_REQUEST_SID,
     allowDefaultContentSid: false,
@@ -156,61 +146,26 @@ export const runAvailabilityChasers = createAvailabilityReminderRunner({
     .trim().toLowerCase() !== "false",
 });
 
-export const runChaseAndEscalation = async () => {
-  console.log("⏱️ Running chase + escalation cron", new Date().toISOString());
-
-  const now = Date.now();
-  const messages = await EnquiryMessage.find({
-    "meta.kind": "booking",
-    $or: [{ reply: null }, { reply: { $exists: false } }],
-  }).sort({ createdAt: 1 }).lean();
-
-  for (const msg of messages) {
-    const holdBoard=msg.bookingBoardItemId?await BookingBoardItem.findById(msg.bookingBoardItemId).lean():null;
-    if(holdBoard && activeAllocationHold(holdBoard,msg.roleSlotId)) continue;
+export const runChaseAndEscalation = createBookingReminderRunner({
+  Messages: EnquiryMessage,
+  prepare: async msg => {
+    const board = msg.bookingBoardItemId
+      ? await BookingBoardItem.findById(msg.bookingBoardItemId).lean() : null;
+    if (!board || board.bookingStatus === 'cancelled' || board.cancellation?.cancelledAt ||
+        activeAllocationHold(board, msg.roleSlotId)) return { active: false };
     const reconciliation = await reconcilePendingRoleOffer(msg);
-    if (reconciliation?.resolved) {
-      console.log("✅ Skipping chase: booking role is already allocated", {
-        messageId: msg._id,
-        bookingRef: msg.bookingRef,
-        roleSlotId: msg.roleSlotId,
-        musicianId: msg.musicianId,
-      });
-      continue;
-    }
-    const ageHours = (now - new Date(msg.createdAt).getTime()) / 3_600_000;
-    const firstName = await firstNameFor(msg);
-    try {
-      if (ageHours >= 72 && !msg.autoEscalatedAt) {
-        await sendRepeatRequest({ msg, firstName });
-        await EnquiryMessage.updateOne(
-          { _id: msg._id, autoEscalatedAt: null },
-          { $set: { autoEscalatedAt: new Date() } },
-        );
-        await escalateToNextDeputy(msg);
-        continue;
-      }
-
-      if (ageHours >= 48 && !msg.secondChaseSentAt) {
-        await sendRepeatRequest({ msg, firstName });
-        await EnquiryMessage.updateOne(
-          { _id: msg._id },
-          { $set: { secondChaseSentAt: new Date() } },
-        );
-        continue;
-      }
-
-      if (ageHours >= 24 && !msg.chaseSentAt) {
-        await sendRepeatRequest({ msg, firstName });
-        await EnquiryMessage.updateOne(
-          { _id: msg._id },
-          { $set: { chaseSentAt: new Date() } },
-        );
-      }
-    } catch (error) {
-      console.error("❌ Chase/escalation failed", { messageId: msg._id, error: error?.message });
-    }
-  }
-
-  console.log("⏱️ Chase + escalation cron finished.");
-};
+    if (reconciliation?.resolved) return { active: false };
+    const musician = await findMusicianByIdOrSlug(msg.musicianId);
+    return { active: true, firstName: musician?.firstName || musician?.basicInfo?.firstName || 'there' };
+  },
+  getDelivery: async (sid, msg) => {
+    const musician = await findMusicianByIdOrSlug(msg.musicianId);
+    const phone = toE164(musician?.phone || musician?.phoneNumber || musician?.basicInfo?.phone);
+    if (!musician || !phone || phone !== toE164(msg.phone)) return { status: 'contact-changed' };
+    if (!sid) return { status: 'unknown' };
+    const receipt = await fetchWhatsAppMessageStatus(sid);
+    return toE164(receipt.to) === toE164(msg.phone) ? receipt : { status: 'recipient-mismatch' };
+  },
+  sendReminder: sendRepeatRequest,
+  escalate: escalateToNextDeputy,
+});

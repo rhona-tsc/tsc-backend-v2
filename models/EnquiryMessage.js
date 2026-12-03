@@ -56,6 +56,18 @@ chaseSentAt: { type: Date, default: null },
 secondChaseSentAt: { type: Date, default: null },
 autoEscalatedAt: { type: Date, default: null },
 reconciledFromAllocationAt: { type: Date, default: null },
+    reminderPausedAt: { type: Date, default: null },
+    reminderPausedReason: { type: String, default: "" },
+    // Delivery review keeps the offer reserved. It must not look like an
+    // expired/declined PA allocation to the separate deputy routing process.
+    bookingReminderPausedAt: { type: Date, default: null },
+    bookingReminderPausedReason: { type: String, default: "" },
+    finalChaseSentAt: { type: Date, default: null },
+    bookingReminderSid: { type: String, default: "", index: true },
+    bookingReminderAttemptId: { type: String, default: "" },
+    bookingReminderAttemptStatus: { type: String, default: "" },
+    bookingReminderAttemptAt: { type: Date, default: null },
+    replyEvidence: { type: mongoose.Schema.Types.Mixed, default: null },
     // Metadata for matching / diagnostics
     meta: {
       allocationHoldReply: Boolean,

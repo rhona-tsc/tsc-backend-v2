@@ -18,6 +18,7 @@ import {rosterEligibility,eligibleRosterDeputies,selectRosterMember} from '../ut
 // backend/controllers/allocationController.js
 import Act from "../models/actModel.js";
 import Musician from "../models/musicianModel.js";
+import { findMusicianByIdOrSlug, resolveMergedMusician } from '../services/musicianIdentityService.js';
 import EnquiryMessage from "../models/EnquiryMessage.js";
 import {
   sendWhatsAppMessage,
@@ -192,9 +193,7 @@ const sendInboundAcknowledgement = async ({ to, body, isWhatsApp = true }) => {
 const findRealMusicianForMember = async (member = {}) => {
   try {
     if (member?.musicianId) {
-      const byId = await Musician.findById(member.musicianId)
-        .select("_id firstName lastName email phone phoneNumber phoneNormalized")
-        .lean();
+      const byId = await findMusicianByIdOrSlug(member.musicianId);
       if (byId) return byId;
     }
 
@@ -1103,6 +1102,9 @@ export const listRoleCandidates = async (req, res) => {
 
     const musicians = await Musician.find({
       $or: textFilters || filters,
+      profileDeletedAt: null,
+      mergedIntoMusicianId: null,
+      privateTestProfile: { $ne: true },
     })
       .select("firstName lastName email phone phoneNumber basicInfo instrumentation other_skills capabilities profilePhoto")
       .limit(80)
@@ -1289,7 +1291,7 @@ export const offerBookingRole = async (req, res) => {
     }
 
     let musician = mongoose.isValidObjectId(musicianId)
-      ? await Musician.findById(musicianId).lean()
+      ? await findMusicianByIdOrSlug(musicianId)
       : null;
     if (!musician && suppliedContact?.name) {
       const name = String(suppliedContact.name || "").trim();
@@ -1302,7 +1304,7 @@ export const offerBookingRole = async (req, res) => {
         });
       }
       const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      musician = await Musician.findOne({
+      const matchedProfile = await Musician.findOne({
         $or: [
           { email: { $regex: `^${escapedEmail}$`, $options: "i" } },
           { "basicInfo.email": { $regex: `^${escapedEmail}$`, $options: "i" } },
@@ -1311,10 +1313,14 @@ export const offerBookingRole = async (req, res) => {
           { "basicInfo.phone": phone },
         ],
       }).lean();
+      musician = await resolveMergedMusician(matchedProfile);
+      if (matchedProfile && !musician) {
+        return res.status(400).json({ success: false, message: 'This contact belongs to a deleted profile. Review the musician record before sending an offer.' });
+      }
       const parts = name.split(/\s+/).filter(Boolean);
       const firstName = parts.shift() || name;
       const lastName = parts.join(" ");
-      if (musician) {
+      if (musician && !matchedProfile?.mergedIntoMusicianId) {
         musician = await Musician.findByIdAndUpdate(
           musician._id,
           {
@@ -1332,7 +1338,7 @@ export const offerBookingRole = async (req, res) => {
           },
           { new: true },
         ).lean();
-      } else {
+      } else if (!musician) {
         const created = await Musician.create({
           firstName,
           lastName,
@@ -1572,7 +1578,7 @@ export const confirmBookingRole = async (req, res) => {
     if (!role || !mongoose.isValidObjectId(musicianId)) {
       return res.status(400).json({ success: false, message: "Role and musician are required" });
     }
-    const musician = await Musician.findById(musicianId).lean();
+    const musician = await findMusicianByIdOrSlug(musicianId);
     if (!musician) return res.status(404).json({ success: false, message: "Musician not found" });
 
     const roleSlotId = String(req.body?.roleSlotId || buildRoleSlotId(role));
@@ -1883,13 +1889,18 @@ export const triggerBookingRequests = async (req, res) => {
       }
 
       const realMusician = await findRealMusicianForMember(m);
+      if (m.musicianId && !realMusician) {
+        console.warn('Skipping booking request: linked profile is deleted or unavailable', { musicianId: m.musicianId });
+        continue;
+      }
 
-      // ACT member is source of truth for contact details
+      // Explicit profile links follow approved merges and current contact data.
+      // Roster-only contacts remain supported; never infer identity by name.
       const memberPhone = normalizePhone(m?.phoneNumber || m?.phone || "");
       const musicianPhone = normalizePhone(
-        realMusician?.phone || realMusician?.phoneNumber || ""
+        realMusician?.phone || realMusician?.phoneNumber || realMusician?.basicInfo?.phone || ""
       );
-      const phone = memberPhone || musicianPhone;
+      const phone = realMusician ? musicianPhone : memberPhone;
 
       if (!phone) {
         console.warn("🦚 triggerBookingRequests skip: no phone for member", {
@@ -1900,7 +1911,8 @@ export const triggerBookingRequests = async (req, res) => {
       }
 
       const attendeeEmail = String(
-        m?.email || m?.emailAddress || realMusician?.email || ""
+        realMusician ? (realMusician.email || realMusician.basicInfo?.email || "")
+          : (m?.email || m?.emailAddress || "")
       ).trim();
 
       const displayFirstName = m?.firstName || realMusician?.firstName || "";
@@ -2673,7 +2685,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       let candidate=deputy;
       const id=String(deputy.musicianId||'');
       const lookup=id&&mongoose.isValidObjectId(id)?{_id:id}:deputy.email?{email:String(deputy.email).trim().toLowerCase()}:null;
-      if(lookup){const profile=await Musician.findOne(lookup).select('firstName lastName email phone phoneNumber basicInfo').lean();if(profile)candidate={...deputy,...candidateContact(profile),musicianId:profile._id,firstName:profile.firstName||deputy.firstName,lastName:profile.lastName||deputy.lastName};}
+      if(lookup){const profile=await resolveMergedMusician(await Musician.findOne(lookup).lean());if(!profile)continue;candidate={...deputy,...candidateContact(profile),musicianId:profile._id,firstName:profile.firstName||deputy.firstName,lastName:profile.lastName||deputy.lastName};}
       const targetPhone=normalizePhone(candidate.phone||candidate.phoneNumber);
       if(!/^\+\d{10,15}$/.test(targetPhone))continue;
       const targetId=String(candidate.musicianId||'');

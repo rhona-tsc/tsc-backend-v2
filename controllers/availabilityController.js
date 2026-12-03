@@ -15,6 +15,7 @@ import { availabilityCalendarContact } from '../services/availabilityCalendarCon
 import { findPriorAvailabilityDecline, assertNoPriorAvailabilityDecline } from '../services/availabilityPriorDeclines.js';
 import { cloudinaryImage } from "../utils/cloudinaryImage.js";
 import AvailabilityModel from "../models/availabilityModel.js";
+import { whatsAppFailureAdvice } from '../utils/whatsAppFailureAdvice.js';
 import { deliveryProgressFilter } from '../utils/twilioDeliveryProgress.js';
 import { encoreRequestEnquiryScope } from '../services/enquiryAvailabilityTracking.js';
 import { availabilityAttemptFilter, availabilityRequestEnquiryRef, reserveAvailabilityRequest } from '../services/availabilityRequestIdentity.js';
@@ -4619,6 +4620,7 @@ export const twilioStatus = async (req, res) => {
         const errorSummary = [
           errorCode ? `Twilio error code: ${errorCode}` : "",
           ErrorMessage ? `Twilio message: ${ErrorMessage}` : "",
+          whatsAppFailureAdvice(errorCode),
         ].filter(Boolean).join("\n");
         const emailResult = await sendEmail({
           to: emailAlert.failureEmailTo,
