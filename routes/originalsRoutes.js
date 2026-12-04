@@ -17,6 +17,7 @@ import OriginalAsset from "../models/originalAssetModel.js";
 import OriginalIssue from "../models/originalIssueModel.js";
 import OriginalCredit from "../models/originalCreditVersionModel.js";
 import express from "express";
+import { listPublicOriginals, getPublicOriginal } from '../controllers/originalsPublicController.js';
 import multer from "multer";
 import authUser from "../middleware/auth.js";
 import {
@@ -66,6 +67,11 @@ const router = express.Router();
 // independently checks the token, project state and current guide asset.
 router.get('/email-listen/:token', showOriginalsEmailListeningPage);
 router.get('/email-listen/:token/audio', streamOriginalsEmailRecording);
+
+// Public, deliberately whitelisted project overviews. Recording files, chat,
+// participant identities and every write remain behind the authenticated routes.
+router.get('/public/projects', listPublicOriginals);
+router.get('/public/projects/:id', getPublicOriginal);
 
 router.use(authUser);
 router.use(async (req, res, next) => {

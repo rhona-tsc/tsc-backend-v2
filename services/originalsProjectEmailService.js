@@ -13,6 +13,7 @@ import { buildOriginalProjectApprovedEmail, collectOriginalsNotificationRecipien
 import { buildOriginalSubmissionConfirmationEmail } from '../utils/originalsSubmissionConfirmationEmail.js';
 import { createOriginalsEmailPlaybackToken, originalsEmailPlaybackUrls } from './originalsEmailPlaybackService.js';
 import { loadOriginalMembership, originalParticipation } from './originalsMembershipService.js';
+import { originalRoleInvitationEligible } from './originalsRoleInvitationService.js';
 
 export const buildOriginalProjectModerationEmail = project => {
   const url = `${String(process.env.ADMIN_FRONTEND_URL || 'https://admin.thesupremecollective.co.uk').replace(/\/$/, '')}/originals/moderation#project-${encodeURIComponent(String(project._id))}`;
@@ -141,6 +142,7 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         ? project.state === 'pending_moderation' && project.moderation?.status === 'pending' && new Date(project.moderation.submittedAt).getTime() === new Date(job.submittedAt).getTime()
         : project.moderation?.status === 'approved' && !['cancelled', 'archived', 'paused'].includes(project.state));
       let to = job.to;
+      if (job.kind === 'role_invitation' && eligible) eligible = await originalRoleInvitationEligible({ job, project, musicianRepository, now });
       if (job.kind === 'project_update' && eligible) {
         const recipient = await musicianRepository.findById(job.musicianId).select('email profileDeletedAt').lean();
         eligible = recipient && !recipient.profileDeletedAt && String(recipient.email || '').trim().toLowerCase() === job.to
@@ -196,11 +198,11 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         }
       }
       if (!eligible) { await emailRepository.updateOne(filter, { $set: { state: 'cancelled', leaseExpiresAt: null } }); continue; }
-      const result = await emailSender({ musicianPreferences: true, ...(job.kind === 'launch' ? { opportunityCategory: 'originals' } : {}), to, subject: job.subject, text: job.text, html: job.html });
+      const result = await emailSender({ musicianPreferences: true, ...(['launch','role_invitation'].includes(job.kind) ? { opportunityCategory: 'originals' } : {}), to, subject: job.subject, text: job.text, html: job.html });
       if (!result?.ok) throw new Error(result?.error || 'Email was not accepted');
       await emailRepository.updateOne(filter, { $set: { state: result.skipped ? 'cancelled' : 'sent', leaseExpiresAt: null, lastError: '', messageId: result.messageId || '', sentAt: result.skipped ? null : new Date() } });
     } catch (error) {
-      const providerBackoff = job.kind === 'launch' && /too many login attempts|daily.{0,30}(?:limit|quota)|sending quota exceeded/i.test(String(error.message));
+      const providerBackoff = ['launch','role_invitation'].includes(job.kind) && /invalid login|username and password not accepted|too many login attempts|daily.{0,30}(?:limit|quota)|sending quota exceeded/i.test(String(error.message));
       const dailyQuota = /daily|sending quota/i.test(String(error.message));
       const retryAt = new Date(now.getTime() + (providerBackoff ? (dailyQuota ? 24 : 1) * 3600000 : 300000));
       if (job.attempts >= 5) console.error('Originals project email exhausted delivery retries:', job._id, error.message);
@@ -208,7 +210,7 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
       if (providerBackoff) {
         // An account-level throttle is not a rejection of each musician. Stop
         // this batch and defer all launch mail rather than hammering logins.
-        await emailRepository.updateMany({ kind: 'launch', state: 'queued', sendAfter: { $lt: retryAt } }, { $set: { sendAfter: retryAt } });
+        await emailRepository.updateMany({ kind: job.kind, state: 'queued', sendAfter: { $lt: retryAt } }, { $set: { sendAfter: retryAt } });
         return { deferredUntil: retryAt };
       }
     }
