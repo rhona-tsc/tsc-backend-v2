@@ -89,6 +89,7 @@ export function createBookingReminderRunner({ Messages, prepare, getDelivery, se
             if (!message?.sid || failed(message)) throw new Error('Reminder was not accepted for delivery');
             await Messages.updateOne({ _id: row._id, bookingReminderAttemptId: attemptId }, {
               $set: { [plan]: new Date(now), bookingReminderSid: message.sid, bookingReminderAttemptStatus: 'queued' },
+              $addToSet: { bookingReminderSids: { $each: [fresh.bookingReminderSid, message.sid].filter(Boolean) } },
             });
             result.sent.push({ id: String(row._id), sid: message.sid });
           }

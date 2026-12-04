@@ -19,7 +19,12 @@ function fixture(overrides = {}) {
       if (!match(filter)) return null;
       Object.assign(row, update.$set); return { ...row };
     } }),
-    updateOne: async (filter, update) => { if (match(filter)) Object.assign(row, update.$set); },
+    updateOne: async (filter, update) => {
+      if (!match(filter)) return;
+      Object.assign(row, update.$set);
+      for (const [key, value] of Object.entries(update.$addToSet || {}))
+        row[key] = [...new Set([...(row[key] || []), ...(value.$each || [value])])];
+    },
   };
   let sent = 0, escalated = 0;
   const dependencies = { Messages, prepare: async () => ({ active: true, firstName: 'Musician' }),
@@ -57,7 +62,15 @@ test('queued or sent provider acknowledgement is not proof of delivery', async (
 test('overlapping cron runs send a delivered offer only once and save the reminder receipt', async () => {
   const f = fixture(); await Promise.all([f.run(), f.run()]);
   assert.equal(f.sent(), 1); assert.equal(f.row.bookingReminderSid, 'reminder-1');
+  assert.deepEqual(f.row.bookingReminderSids, ['reminder-1']);
   assert.equal(+f.row.chaseSentAt, now);
+});
+
+test('a second chase retains the earlier reminder so its buttons still identify the offer', async () => {
+  const f = fixture({ createdAt: new Date(now - 50 * hour),
+    chaseSentAt: new Date(now - 25 * hour), bookingReminderSid: 'first-reminder' });
+  await f.run();
+  assert.deepEqual(f.row.bookingReminderSids, ['first-reminder', 'reminder-1']);
 });
 
 test('a reply arriving during delivery verification prevents the send', async () => {

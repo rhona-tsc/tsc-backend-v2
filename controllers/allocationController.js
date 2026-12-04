@@ -1,4 +1,5 @@
 import {regionalLineup} from '../utils/regionalLineup.js';
+import { findBookingReplyBySid } from '../services/bookingReplyTarget.js';
 import {paAllocationState,paDuties,paDutyOnlyDecline,assignmentAfterPaOffer,validatePaOfferDuties} from '../utils/paAllocation.js';
 import {paHistory,processBookingPaAllocation} from '../services/paAllocationService.js';
 import {claimDirectOffer, handleDirectOfferDecline} from '../services/directBookingOffers.js';
@@ -2307,7 +2308,7 @@ export const twilioInboundBooking = async (req, res) => {
       : null;
 
     if (!msg && repliedSid) {
-      msg = await EnquiryMessage.findOne({ messageSid: repliedSid });
+      msg = await findBookingReplyBySid(EnquiryMessage, { repliedSid, phone: normalizePhone(fromRaw) });
     }
 
     if (!msg) {

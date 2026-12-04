@@ -10,6 +10,7 @@ import {getRosterPolicy} from '../services/rosterEligibilityService.js';
 import {eligibleRosterDeputies,rosterEligibility} from '../utils/rosterEligibility.js';
 import { resolveAutomaticDeputyPrice, performanceLineupSize } from '../services/automaticDeputyPricing.js';
 import { availabilityReplyIntent, availabilityButtonIntent, selectAvailabilityReplyTarget, recordAvailabilityReply, queueAvailabilityInbound } from "../services/availabilityInboundReply.js";
+import { findBookingReplyBySid } from '../services/bookingReplyTarget.js';
 import { interceptAvailabilityTest } from '../services/availabilityRequestTestPreview.js';
 import { availabilityCalendarContact } from '../services/availabilityCalendarContact.js';
 import { findPriorAvailabilityDecline, assertNoPriorAvailabilityDecline } from '../services/availabilityPriorDeclines.js';
@@ -5657,12 +5658,7 @@ if (deputyAllocationJob && !deputyAllocationReply) {
         }
 
         if (!bookingMsg && repliedSid) {
-          bookingMsg = await EnquiryMessage.findOne({
-            messageSid: repliedSid,
-            "meta.kind": "booking",
-          })
-            .select("_id enquiryId phone messageSid")
-            .lean();
+          bookingMsg = await findBookingReplyBySid(EnquiryMessage, { repliedSid, phone: sender });
         }
 
         if (!bookingMsg && bookingPayloadMatch?.[1]) {
