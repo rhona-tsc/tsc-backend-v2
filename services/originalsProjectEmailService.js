@@ -14,6 +14,7 @@ import { buildOriginalSubmissionConfirmationEmail } from '../utils/originalsSubm
 import { createOriginalsEmailPlaybackToken, originalsEmailPlaybackUrls } from './originalsEmailPlaybackService.js';
 import { loadOriginalMembership, originalParticipation } from './originalsMembershipService.js';
 import { originalRoleInvitationEligible } from './originalsRoleInvitationService.js';
+import { escapeEmailHtml as escapeInvitationUrl } from '../utils/tscEmailBranding.js';
 
 export const buildOriginalProjectModerationEmail = project => {
   const url = `${String(process.env.ADMIN_FRONTEND_URL || 'https://admin.thesupremecollective.co.uk').replace(/\/$/, '')}/originals/moderation#project-${encodeURIComponent(String(project._id))}`;
@@ -198,6 +199,15 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         }
       }
       if (!eligible) { await emailRepository.updateOne(filter, { $set: { state: 'cancelled', leaseExpiresAt: null } }); continue; }
+      if (job.kind === 'role_invitation') {
+        const guide = await assetRepository.findOne({ projectId: project._id, state: 'active', kind: 'guide_track', mimeType: /^audio\// }).sort({ createdAt: -1 }).lean();
+        if (!guide) throw new Error('The current guide is unavailable');
+        // Generate listening links in the sending environment, using its own
+        // signing key. Never queue a local-development playback token.
+        const playback = originalsEmailPlaybackUrls(createOriginalsEmailPlaybackToken({ projectId: project._id, assetId: guide._id, musicianId: job.musicianId }));
+        job.html = job.html.replaceAll('ORIGINALS_INVITATION_AUDIO_URL', escapeInvitationUrl(playback.audioUrl)).replaceAll('ORIGINALS_INVITATION_LISTEN_URL', escapeInvitationUrl(playback.listenUrl));
+        job.text = job.text.replaceAll('ORIGINALS_INVITATION_LISTEN_URL', playback.listenUrl);
+      }
       const result = await emailSender({ musicianPreferences: true, ...(['launch','role_invitation'].includes(job.kind) ? { opportunityCategory: 'originals' } : {}), to, subject: job.subject, text: job.text, html: job.html });
       if (!result?.ok) throw new Error(result?.error || 'Email was not accepted');
       await emailRepository.updateOne(filter, { $set: { state: result.skipped ? 'cancelled' : 'sent', leaseExpiresAt: null, lastError: '', messageId: result.messageId || '', sentAt: result.skipped ? null : new Date() } });
