@@ -32,10 +32,21 @@ test('client PDFs exclude every musician payment detail, even when supplied by t
 test('musician PDFs retain the friendly booking-specific payment note', async () => {
   const { text } = await pdfParse(await buildEventSheetPdfBuffer(fixture, null, { audience: 'musician' }));
   assert.match(text, /Your payment/);
-  assert.match(text, /still waiting for payment from Encore/);
+  assert.match(text, /still waiting for payment from the agent/);
   assert.match(text, /15 December 2026/);
   assert.match(text, /different payment terms with you/);
-  assert.doesNotMatch(text, /Performance funds|Agreement status|Payment arrangement/);
+  assert.match(text, /expected on Monday 21 December 2026/);
+  assert.doesNotMatch(text, /Encore|PAYE|payroll|Performance funds|Agreement status|Payment arrangement/);
+});
+
+test('expected musician dates use the Monday after receipt without promising a date when none is recorded', () => {
+  for (const [receipt, monday] of [['2026-12-14', '21 December 2026'], ['2026-12-20', '21 December 2026'], ['2026-12-31', '4 January 2027']]) {
+    const row = { ...fixture, musicianPaymentNotice: undefined, invoiceDueDateISO: receipt };
+    const text = musicianPaymentParagraphs(row, new Date('2026-12-04T12:00:00Z')).join(' ');
+    assert.match(text, new RegExp(`expected on Monday ${monday}`));
+  }
+  const unknown = musicianPaymentParagraphs({ ...fixture, musicianPaymentNotice: undefined, invoiceDueDateISO: '' }, new Date('2026-12-04T12:00:00Z')).join(' ');
+  assert.doesNotMatch(unknown, /Payment is expected on|expected on Monday/);
 });
 
 test('client JSON cannot disclose band tokens, band links or private payment notes', () => {

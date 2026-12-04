@@ -44,7 +44,9 @@ export function musicianPaymentNotice(row, asOf = new Date()) {
   const historical = eventDate && eventDate < '2026-11-30' && !agreementCurrent;
   const expectedFundsDate = localISO(row.agreedClientPaymentDateISO || row.invoiceDueDateISO);
   const firstMonday = mondayAfterGig(eventDate), today = localISO(asOf);
-  const readinessDate = received ? receivedDate : expectedFundsDate;
+  // Before funds arrive, show the Monday after the expected receipt date.
+  // Once received, the actual receipt determines the next available run.
+  const readinessDate = received ? receivedDate : mondayAfterGig(expectedFundsDate);
   const planned = firstMonday ? mondayOnOrAfter([firstMonday, readinessDate || firstMonday, today > firstMonday ? today : firstMonday].sort().at(-1)) : '';
   const agencyAfterEvent = isEncoreBooking(row) || (expectedFundsDate && eventDate && expectedFundsDate > eventDate);
   return { version: MONDAY_PAYMENT_TERMS_VERSION, provider: MUSICIAN_PAYMENT_PROVIDER, terms: MONDAY_PAYMENT_TERMS,

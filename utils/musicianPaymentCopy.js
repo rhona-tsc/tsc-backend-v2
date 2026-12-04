@@ -17,13 +17,15 @@ export function musicianPaymentParagraphs(booking, asOf = new Date()) {
     if (notice.fundsReceived) {
       paragraphs.push(`We have received the performance funds.${notice.plannedMonday ? ` Your planned payment run is Monday ${dateLabel(notice.plannedMonday)}.` : ''} Payment is sent once TSC approves the bank file.`);
     } else {
-      const payer = isEncoreBooking(booking) ? 'Encore' : 'the client or booking agent';
-      paragraphs.push(`We are still waiting for payment from ${payer}.${notice.expectedFundsDate ? ` Payment is expected on ${dateLabel(notice.expectedFundsDate)}.` : ''} We will let you know when it arrives. Your payment date remains provisional until then.`);
+      const payer = isEncoreBooking(booking) ? 'the agent' : 'the client or booking agent';
+      const expectedRun = notice.expectedFundsDate && notice.plannedMonday
+        ? `, but is expected on Monday ${dateLabel(notice.plannedMonday)}` : '';
+      paragraphs.push(`We are still waiting for payment from ${payer}.${notice.expectedFundsDate ? ` Payment is expected on ${dateLabel(notice.expectedFundsDate)}.` : ''} We will let you know when it arrives. Your payment date remains provisional until then${expectedRun}.`);
     }
     paragraphs.push(notice.agreementStatus === 'agreed'
       ? 'The current band has agreed to this payment arrangement.'
       : 'If we have already agreed different payment terms with you, those stay in place unless you agree to change them. Please contact TSC before the gig if anything is unclear.');
-    paragraphs.push('Cancelled gigs are handled separately under the cancellation terms. If you are paid through PAYE, your payment is handled separately through payroll.');
+    paragraphs.push('Cancelled gigs are handled separately under the cancellation terms.');
   }
   if (notice.clientExtension) {
     const iso = notice.clientExtension.match(/\d{4}-\d{2}-\d{2}/)?.[0];
