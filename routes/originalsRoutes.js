@@ -1,4 +1,5 @@
 import { changeOriginalRevision } from '../controllers/originalsRevisionController.js';
+import { updateOriginalRecordingSelection } from '../controllers/originalsRecordingSelectionController.js';
 import { editOriginalProjectSubmission, saveOriginalProjectSubmission } from '../controllers/originalsController.js';
 import { allowOriginalInvitationRequest } from "../services/originalsInvitationAccessService.js";
 import { deleteOriginalUploadedRecording } from '../controllers/originalsDraftAssetController.js';
@@ -151,6 +152,7 @@ router.post("/reservations/:reservationId/request-extension", requestReservation
 router.post("/reservations/:reservationId/grant-extension", decideReservationExtension);
 router.post("/reservations/:reservationId/submissions", submitOriginalTakes);
 router.post("/submissions/:submissionId/decision", decideOriginalSubmission);
+router.put('/submissions/:submissionId/recording-files', updateOriginalRecordingSelection);
 router.post("/rounds/:roundId/reopen", reopenOriginalRound);
 router.post("/projects/:id/rounds", openNextOriginalRound);
 router.post("/rounds/:roundId/invitations", inviteOriginalMusician);

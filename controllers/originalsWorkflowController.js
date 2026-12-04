@@ -1,4 +1,5 @@
 import { validateOriginalTemporaryStem, saveOriginalTemporaryStem } from '../services/originalsTemporaryStemService.js';
+import { validateOriginalRecordingSelection } from '../services/originalsRecordingSelectionService.js';
 import { authoriseOriginalAsset } from '../services/originalsAssetAccessService.js';
 import { requireOriginalStemReviews } from '../services/originalsRecordingContextService.js';
 import { originalSubmissionCommit } from "../services/originalsSubmissionCommitService.js";
@@ -542,11 +543,14 @@ export const decideOriginalSubmission = async (req, res) => {
       }
       submission.state = "accepted";
       submission.selectionMode = mode;
+      submission.recordingAssetIds = !isProduction && req.body.recordingAssetIds !== undefined
+        ? validateOriginalRecordingSelection(submission, req.body.recordingAssetIds) : undefined;
     } else {
       submission.state = "rejected";
       submission.selectionMode = "";
       submission.selectedTakeId = null;
       submission.selectedRanges = [];
+      submission.recordingAssetIds = undefined;
     }
 
     submission.decisionNote = note;

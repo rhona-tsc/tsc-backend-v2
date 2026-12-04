@@ -71,6 +71,9 @@ const originalSubmissionSchema = new mongoose.Schema(
     approvedChatPending: { type: Boolean, default: false },
     selectionMode: { type: String, enum: ["whole_take", "selected_ranges", ""], default: "" },
     selectedTakeId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    // Optional recording reference override. All submitted files stay attached
+    // to the accepted contribution and available for production.
+    recordingAssetIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'originalasset' }], default: undefined },
     selectedRanges: { type: [selectedRangeSchema], default: [] },
     decisionNote: { type: String, default: "", trim: true, maxlength: 2000 },
     decidedAt: { type: Date, default: null },
