@@ -78,6 +78,7 @@ import accountRouter from "./routes/accountRoute.js";
 import bookingBoardRoutes from "./routes/bookingBoardRoutes.js";
 import bookingStoryRoutes from './routes/bookingStoryRoutes.js';
 import { reconcileBookingStories, runBookingStoryQueue } from './services/bookingStoryQueue.js';
+import { runOriginalRoundStories } from './services/originalRoundStoryService.js';
 import uploadRoutes from "./routes/upload.js";
 import newsletterRoutes from "./routes/newsletterRoutes.js";
 import v2Routes from "./routes/v2.js";
@@ -806,6 +807,7 @@ app.use('/api/booking-stories', bookingStoryRoutes);
 cron.schedule('* * * * *', () => {
   if (mongoose.connection.readyState !== 1) return;
   runBookingStoryQueue().catch(e => console.error('Booking story queue:', e.message));
+  runOriginalRoundStories().catch(e => console.error('Originals round story queue:', e.message));
 });
 cron.schedule('*/5 * * * *', () => {
   if (mongoose.connection.readyState !== 1) return;
