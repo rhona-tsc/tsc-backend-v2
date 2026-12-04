@@ -1,5 +1,6 @@
 import { validateOriginalTemporaryStem, saveOriginalTemporaryStem } from '../services/originalsTemporaryStemService.js';
 import { validateOriginalRecordingSelection } from '../services/originalsRecordingSelectionService.js';
+import { saveOriginalGuideReplacement, validateGuideReplacement } from '../services/originalsGuideReplacementService.js';
 import { authoriseOriginalAsset } from '../services/originalsAssetAccessService.js';
 import { requireOriginalStemReviews } from '../services/originalsRecordingContextService.js';
 import { originalSubmissionCommit } from "../services/originalsSubmissionCommitService.js";
@@ -134,6 +135,13 @@ export const uploadOriginalAsset = async (req, res) => {
     const kind = clean(req.body?.kind).toLowerCase();
     if (!["take_stem", "take_mixdown", "mix", "master", "voice_note", "chat_attachment"].includes(kind) && !canManageOriginalProject(project, req.user)) return res.status(403).json({ success: false, message: "Only the project owner can upload project references" });
     if (!ASSET_KINDS.has(kind)) return res.status(400).json({ success: false, message: "Invalid asset type" });
+    const replacesAssetId = req.body?.replacesAssetId;
+    if (replacesAssetId !== undefined) {
+      if (!canManageOriginalProject(project, req.user)) return res.status(403).json({ success: false, message: 'Only the project owner or TSC can replace the guide.' });
+      if (!objectId(replacesAssetId)) return res.status(400).json({ success: false, message: 'Choose a valid guide to replace.' });
+      validateGuideReplacement(await originalAssetModel.findById(replacesAssetId).lean(), project._id, kind);
+      if (req.body?.reservationId) return res.status(400).json({ success: false, message: 'A guide replacement cannot be a contributor upload.' });
+    }
     if (kind === 'initial_stem' && ![true, 'true'].includes(req.body?.finalStemConfirmed)) return res.status(400).json({ success: false, message: 'Confirm this is a stem intended for the final production, or upload it as a reference-only idea or guide.' });
     const isStem = ["initial_stem", "temporary_stem", "take_stem", "click_track"].includes(kind);
     const songwritingInput = req.body?.songwritingClaim;
@@ -192,10 +200,10 @@ export const uploadOriginalAsset = async (req, res) => {
       deliveryType: "authenticated",
       finalEligible: !["temporary_stem", "guide_track", "demo", "voice_note", "video_submission", "click_track", "take_mixdown", "chat_attachment"].includes(kind),
     };
-    const asset = kind === 'temporary_stem'
+    const asset = replacesAssetId ? await saveOriginalGuideReplacement({ assetId: replacesAssetId, projectId: project._id, data: assetData, user: req.user }) : kind === 'temporary_stem'
       ? await saveOriginalTemporaryStem({ projectId: project._id, data: assetData, songwritingClaim: req.body?.songwritingClaim })
       : await originalAssetModel.create(assetData);
-    if (["initial_stem", "guide_track", "demo", "voice_note", "video_submission", "click_track"].includes(kind)) {
+    if (!replacesAssetId && ["initial_stem", "guide_track", "demo", "voice_note", "video_submission", "click_track"].includes(kind)) {
       project.initialAssetIds.addToSet(asset._id);
       // A declaration for this file may add a claim. A later reference-only
       // upload must not withdraw songwriting already claimed on other material.
