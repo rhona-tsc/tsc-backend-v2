@@ -4,6 +4,7 @@ import { validateOriginalRecordingSelection } from '../services/originalsRecordi
 import { originalRecordingContext } from '../services/originalsRecordingContextService.js';
 import { presentOriginalWorkspace } from '../services/originalsAccessService.js';
 import { updateOriginalRecordingSelection } from '../controllers/originalsRecordingSelectionController.js';
+import { decideOriginalSubmission } from '../controllers/originalsWorkflowController.js';
 import { originalsTransactionStore } from './helpers/originalsTransactionStore.js';
 const projectId='111111111111111111111111',owner='222222222222222222222222',musicianId='333333333333333333333333',submissionId='444444444444444444444444',takeId='555555555555555555555555';
 const [di,amp,mix,other]=['6','7','8','9'].map(c=>c.repeat(24));
@@ -34,4 +35,9 @@ test('production participants retain all accepted source versions even when only
  const result=presentOriginalWorkspace({project,rounds:[],reservations:[],submissions:[{...submission,recordingAssetIds:[di]}],assets,notifications:[],invitations:[],creditVersions:[],issues:[],messages:[]},{id:other});
  assert.deepEqual(result.assets.map(asset=>asset._id),[di,amp,mix]);
  assert.deepEqual(result.submissions[0].recordingAssetIds,[di]);
+});
+test('invalid recording choices at approval are a clear validation error and cannot accept the contribution',async t=>{
+ const state=originalsTransactionStore(t,{projects:[project],submissions:[{...submission,state:'submitted'}],assets});
+ const res=response();await decideOriginalSubmission({params:{submissionId},user:{id:owner},body:{decision:'accept',selectionMode:'whole_take',selectedTakeId:takeId,recordingAssetIds:[other]}},res);
+ assert.equal(res.code,400);assert.match(res.body.message,/recording reference/);assert.equal(state.data.submissions[0].state,'submitted');
 });

@@ -594,6 +594,7 @@ export const decideOriginalSubmission = async (req, res) => {
     return res.json({ success: true, submission });
   } catch (error) {
     if (error.name === "DocumentNotFoundError") return res.status(409).json({ success: false, message: "This submission has already changed or its round has closed." });
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     console.error("❌ decideOriginalSubmission error:", error);
     return res.status(500).json({ success: false, message: "Failed to review submission" });
   }
