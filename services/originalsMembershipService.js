@@ -43,7 +43,7 @@ export async function loadOriginalMembership(project, session) {
   const read = query => (session ? query.session(session) : query).lean();
   const [rounds, reservations, submissions, invitations, futureReservations] = await Promise.all([
     read(Round.find({ projectId }).select('_id state type roleName eligibleRoles clockStartedAt closeReason')),
-    read(Reservation.find({ projectId }).select('_id musicianId roundId roleName state expiresAt anonymous creditName createdAt updatedAt')),
+    read(Reservation.find({ projectId }).select('_id musicianId roundId roleName state slotHeld expiresAt anonymous creditName createdAt updatedAt')),
     read(Submission.find({ projectId }).select('musicianId roundId reservationId roleName state selectionMode decidedAt createdAt updatedAt')),
     read(Invitation.find({ projectId }).select('invitedMusicianId roundId roleName state expiresAt createdAt')),
     read(Future.find({ projectId, state: { $in: ['waiting', 'awaiting_agreement'] } }).select('musicianId roleName state')),

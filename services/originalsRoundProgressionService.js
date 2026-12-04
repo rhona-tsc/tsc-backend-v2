@@ -16,7 +16,8 @@ const key = value => String(value || '').trim().toLowerCase();
 
 // The new round, old-round closure, affected submissions and reservations must
 // commit together. Concurrent owners cannot open two successive empty stages.
-export async function advanceOriginalRound({ projectId, fromRoundId, type, roleName, user, now = new Date() }) {
+export async function advanceOriginalRound({ projectId, fromRoundId, type, roleName, user, emailEligibleMusicians = false, now = new Date() }) {
+  if (typeof emailEligibleMusicians !== 'boolean' || (emailEligibleMusicians && type !== 'instrument')) throw Object.assign(new Error('Instrument invitation emails are available for instrument rounds only.'), { status: 400 });
   const session = await mongoose.startSession();
   let result;
   try {
@@ -50,6 +51,7 @@ export async function advanceOriginalRound({ projectId, fromRoundId, type, roleN
       const kept = await Submission.find({ projectId: project._id, roundId: previous._id, $or: [{ state: 'accepted' }, { state: 'retraction_requested', selectionMode: { $in: ['whole_take', 'selected_ranges'] } }] }).session(session).lean();
       const keptIds = kept.map(item => item.reservationId);
       const [round] = await Round.create([{ projectId: project._id, type, sequence: previous.sequence + 1, roleName: nextRole,
+        recruitmentEmailPending: emailEligibleMusicians, recruitmentEmailRequestedAt: emailEligibleMusicians ? now : null,
         state: 'open', slotLimit: 3, openedAt: now, closesAt: null, clockStartedAt: null }], { session });
       await Round.updateOne({ _id: previous._id }, { $set: { state: 'closed', closedAt: now, closeReason: 'next_round_opened', closureNotificationsPending: true } }, { session });
       const cancelled = await Reservation.updateMany({ roundId: previous._id, _id: { $nin: keptIds }, state: { $in: ['active', 'submitted'] } },

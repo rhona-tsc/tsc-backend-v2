@@ -18,6 +18,11 @@ const setup=t=>originalsTransactionStore(t,{
  invitations:[{_id:'old-invite',roundId:old,state:'pending'}],
 });
 const advance=()=>advanceOriginalRound({projectId,fromRoundId:old,type:'instrument',roleName:'Vocal',user:{id:owner},now});
+test('round-opening invitation consent is persisted with the transition and is off by default',async t=>{
+ const s=setup(t);const result=await advanceOriginalRound({projectId,fromRoundId:old,type:'instrument',roleName:'Guitar',user:{id:owner},emailEligibleMusicians:true,now});
+ assert.equal(result.round.recruitmentEmailPending,true);assert.equal(+result.round.recruitmentEmailRequestedAt,+now);assert.equal(s.data.emails.length,0);
+ await assert.rejects(advanceOriginalRound({projectId,fromRoundId:old,type:'mix',user:{id:owner},emailEligibleMusicians:true,now}),{status:400});
+});
 
 test('advancement atomically closes remaining places, rejects pending alternatives and keeps the selected recording',async t=>{
  const s=setup(t);const result=await advance();assert.equal(result.cancelledPlaces,2);assert.equal(s.data.rounds.length,2);assert.equal(s.data.rounds[0].state,'closed');assert.equal(s.data.rounds[0].closureNotificationsPending,true);

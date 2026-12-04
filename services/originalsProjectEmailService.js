@@ -199,7 +199,7 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         }
       }
       if (!eligible) { await emailRepository.updateOne(filter, { $set: { state: 'cancelled', leaseExpiresAt: null } }); continue; }
-      if (job.kind === 'role_invitation') {
+      if (job.kind === 'role_invitation' && (job.html.includes('ORIGINALS_INVITATION_') || job.text.includes('ORIGINALS_INVITATION_'))) {
         const guide = await assetRepository.findOne({ projectId: project._id, state: 'active', kind: 'guide_track', mimeType: /^audio\// }).sort({ createdAt: -1 }).lean();
         if (!guide) throw new Error('The current guide is unavailable');
         // Generate listening links in the sending environment, using its own

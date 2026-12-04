@@ -1,6 +1,7 @@
 import { validateOriginalTemporaryStem, saveOriginalTemporaryStem } from '../services/originalsTemporaryStemService.js';
 import { validateOriginalRecordingSelection } from '../services/originalsRecordingSelectionService.js';
 import { saveOriginalGuideReplacement, validateGuideReplacement } from '../services/originalsGuideReplacementService.js';
+import { queueOriginalRoundInvitations } from '../services/originalsRoundRecruitmentService.js';
 import { authoriseOriginalAsset } from '../services/originalsAssetAccessService.js';
 import { requireOriginalStemReviews } from '../services/originalsRecordingContextService.js';
 import { originalSubmissionCommit } from "../services/originalsSubmissionCommitService.js";
@@ -648,12 +649,17 @@ export const openNextOriginalRound = async (req, res) => {
     if (!["instrument", "mix", "master"].includes(type)) {
       return res.status(400).json({ success: false, message: "Choose an instrument, mix or master round" });
     }
-    const result = await advanceOriginalRound({ projectId: project._id, fromRoundId: req.body?.fromRoundId || project.currentRoundId, type, roleName: clean(req.body?.roleName), user: req.user });
+    const result = await advanceOriginalRound({ projectId: project._id, fromRoundId: req.body?.fromRoundId || project.currentRoundId, type, roleName: clean(req.body?.roleName), user: req.user, emailEligibleMusicians: req.body?.emailEligibleMusicians ?? false });
     // Advance places activate only after the transition has committed. The worker
     // retries this linkage if a temporary error interrupts activation.
     try { await activateOriginalRoleReservations({ project: result.project, round: result.round }); }
     catch (error) { console.error("Next-round advance places will retry activation:", error.message); }
-    return res.status(201).json({ success: true, ...result });
+    let invitationEmails = { requested: false, queued: 0 };
+    if (result.round.recruitmentEmailPending) {
+      try { invitationEmails = await queueOriginalRoundInvitations({ round: result.round, project: result.project }); }
+      catch (error) { invitationEmails = { requested: true, pending: true }; console.error('Round invitation queue will retry:', error.message); }
+    }
+    return res.status(201).json({ success: true, ...result, invitationEmails });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     if (error?.code === 11000) return res.status(409).json({ success: false, message: "The next round already exists" });
