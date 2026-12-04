@@ -1,6 +1,7 @@
 import Musician from '../models/musicianModel.js';
 import { chatDisplayName } from './originalsChatService.js';
 import { musicianDirectoryVisibility } from './musicianDirectoryVisibility.js';
+import { instrumentMatchPattern } from './instrumentMatching.js';
 
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const list = value => Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
@@ -38,13 +39,7 @@ export function originalInstrumentFilter(instrument) {
     pattern = /(?:^|[\s-])(?:vocals?|vocalists?|singers?)(?:$|[\s-])/i;
     return { $or: [...instrumentFields.map(field => ({ [field]: pattern })), { 'vocals.type': { $in: voiceTypes.map(type => new RegExp(`^\\s*${escape(type)}\\s*$`, 'i')) } }] };
   }
-  if (['keys','keyboard','keyboards'].includes(key)) pattern = /(?:keyboard|piano|pianist|keys|organ|synth|keytar)/i;
-  else if (['piano','pianist'].includes(key)) pattern = /(?:piano|pianist)/i;
-  else if (['guitar','guitars','guitarist'].includes(key)) pattern = /^(?!.*\bbass\b).*(?:guitar|guitarist)/i;
-  else if (['bass','bassist','bass guitar'].includes(key)) pattern = /(?:\bbass\b|bassist|contrabass)/i;
-  else if (['drums','drum kit','drummer'].includes(key)) pattern = /(?:drums?|drummer)/i;
-  else if (['sax','saxophone','saxophonist'].includes(key)) pattern = /(?:saxophone|saxophonist|\bsax\b)/i;
-  else pattern = new RegExp(`^\\s*${escape(instrument)}\\s*$`, 'i');
+  pattern = instrumentMatchPattern(instrument);
   return { $or: [...instrumentFields.map(field => ({ [field]: pattern })), { 'vocals.type': pattern }] };
 }
 

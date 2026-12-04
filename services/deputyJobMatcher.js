@@ -1,5 +1,6 @@
 // services/deputyJobMatcher.js
 import musicianModel from "../models/musicianModel.js";
+import { matchesInstrument } from './instrumentMatching.js';
 import { postcodes as POSTCODE_MAP_ARR } from "../utils/postcodes.js";
 
 const POSTCODE_MAP =
@@ -340,73 +341,8 @@ const ROLE_ALIASES = {
   ],
 };
 
-const INSTRUMENT_ALIASES = {
-  guitar: [
-    "guitarist",
-    "lead guitarist",
-    "rhythm guitarist",
-    "electric guitar",
-    "acoustic guitar",
-    "gtr",
-    "lead guitar",
-  ],
-  guitarist: [
-    "guitar",
-    "lead guitarist",
-    "rhythm guitarist",
-    "electric guitar",
-    "acoustic guitar",
-    "gtr",
-    "lead guitar",
-  ],
-  "lead guitarist": [
-    "guitar",
-    "guitarist",
-    "lead guitar",
-    "electric guitar",
-    "acoustic guitar",
-    "gtr",
-  ],
-  "lead guitar": [
-    "guitar",
-    "guitarist",
-    "lead guitarist",
-    "electric guitar",
-    "acoustic guitar",
-    "gtr",
-  ],
-  "rhythm guitarist": [
-    "guitar",
-    "guitarist",
-    "rhythm guitar",
-    "electric guitar",
-    "acoustic guitar",
-    "gtr",
-  ],
-  bass: ["bass guitar", "bassist", "electric bass"],
-  bassist: ["bass", "bass guitar", "electric bass"],
-  "bass guitar": ["bass", "bassist", "electric bass"],
-  drums: ["drummer", "drum kit"],
-  drummer: ["drums", "drum kit"],
-  keys: ["keyboard", "keyboardist", "piano", "keys player"],
-  keyboard: ["keys", "keyboardist", "piano", "keys player"],
-  keyboardist: ["keys", "keyboard", "piano", "keys player"],
-  piano: ["keys", "keyboard", "keyboardist", "pianist"],
-  pianist: ["piano", "keys", "keyboard", "keyboardist"],
-  sax: ["saxophone", "saxophonist"],
-  saxophone: ["sax", "saxophonist"],
-  saxophonist: ["sax", "saxophone"],
-};
-
 const aliasSet = new Map(
   Object.entries(ROLE_ALIASES).map(([k, arr]) => [
-    norm(k),
-    new Set(arr.map(norm)),
-  ]),
-);
-
-const instrumentAliasSet = new Map(
-  Object.entries(INSTRUMENT_ALIASES).map(([k, arr]) => [
     norm(k),
     new Set(arr.map(norm)),
   ]),
@@ -477,29 +413,7 @@ const getArrayValues = (value) => {
 };
 
 const instrumentSimilarity = (a, b) => {
-  const A = norm(a);
-  const B = norm(b);
-
-  if (!A || !B) return 0;
-  if (A === B) return 1;
-  if (instrumentAliasSet.get(A)?.has(B) || instrumentAliasSet.get(B)?.has(A)) {
-    return 1;
-  }
-
-  if (A.includes(B) || B.includes(A)) return 0.9;
-
-  const tokensA = new Set(A.split(/[^a-z0-9]+/).filter(Boolean));
-  const tokensB = new Set(B.split(/[^a-z0-9]+/).filter(Boolean));
-
-  if (!tokensA.size || !tokensB.size) return 0;
-
-  let intersection = 0;
-  for (const token of tokensA) {
-    if (tokensB.has(token)) intersection += 1;
-  }
-
-  const jaccard = intersection / (tokensA.size + tokensB.size - intersection);
-  return jaccard >= 0.5 ? 0.7 : 0;
+  return matchesInstrument(a, b) ? 1 : 0;
 };
 
 const roleSimilarity = (a, b) => {
@@ -754,30 +668,18 @@ const wantsLeadVocalist = (instrument = "") => {
   );
 };
 
-const wantsGuitar = (instrument = "") => norm(instrument).includes("guitar");
-
 const wantsVocalistInstrumentalist = (instrument = "") => {
   const target = cleanRoleText(instrument);
 
   const hasVocal = /\bvocalist\b|\bvocals\b|\bvocal\b|\bsinger\b/.test(target);
 
   const hasInstrumentWord =
-    /\binstrumentalist\b|\bguitar\b|\bguitarist\b|\bpiano\b|\bkeys\b|\bkeyboard\b|\bsax\b|\bsaxophone\b|\bviolin\b|\bpercussion\b/.test(
+    /\binstrumentalist\b|\bguitar\b|\bguitarist\b|\bbass\b|\bbassist\b|\bpiano\b|\bpianist\b|\bkeys\b|\bkeyboard\b|\bsynth\b|\borgan\b|\bkeytar\b|\bsax\b|\bsaxophone\b|\bviolin\b|\bviola\b|\bcello\b|\bflute\b|\btrumpet\b|\btrombone\b|\bclarinet\b|\bdrums?\b|\bpercussion\b/.test(
       target,
     );
 
   return hasVocal && hasInstrumentWord;
 };
-
-const hasGuitar = (musician) =>
-  [
-    "guitar",
-    "guitarist",
-    "electric guitar",
-    "acoustic guitar",
-    "lead guitarist",
-    "rhythm guitarist",
-  ].some((item) => hasInstrument(musician, item));
 
 const isVocalist = (musician) => {
   const vocalTypes = getVocalTypes(musician);
@@ -876,7 +778,7 @@ const roleLooksLikeVocalistInstrumentalist = (value = "") => {
   const v = cleanRoleText(value);
   const hasVocal = /\bvocalist\b|\bvocals\b|\bvocal\b|\bsinger\b/.test(v);
   const hasInstrumentWord =
-    /\binstrumentalist\b|\bguitar\b|\bguitarist\b|\bpiano\b|\bkeys\b|\bkeyboard\b|\bsax\b|\bsaxophone\b|\bviolin\b|\bpercussion\b/.test(
+    /\binstrumentalist\b|\bguitar\b|\bguitarist\b|\bbass\b|\bbassist\b|\bpiano\b|\bpianist\b|\bkeys\b|\bkeyboard\b|\bsynth\b|\borgan\b|\bkeytar\b|\bsax\b|\bsaxophone\b|\bviolin\b|\bviola\b|\bcello\b|\bflute\b|\btrumpet\b|\btrombone\b|\bclarinet\b|\bdrums?\b|\bpercussion\b/.test(
       v,
     );
 
@@ -945,11 +847,8 @@ const hasAllEssentialRoles = (musician, essentialRoles = []) => {
     }
 
     if (roleLooksLikeVocalistInstrumentalist(wanted)) {
-      if (/guitar/.test(wanted) || /guitarist/.test(wanted)) {
-        return isVocalist(musician) && hasGuitar(musician);
-      }
-
-      return isVocalistInstrumentalistMusician(musician);
+      const required = getRequiredAccompanyingInstruments(wanted);
+      return isVocalist(musician) && (required.length ? required.some(instrument => hasInstrument(musician, instrument)) : isVocalistInstrumentalistMusician(musician));
     }
 
     return searchableRoles.some(
@@ -981,11 +880,8 @@ const desiredRoleScore = (musician, desiredRoles = []) => {
     let best = 0;
 
     if (roleLooksLikeVocalistInstrumentalist(wanted)) {
-      if (/guitar/.test(wanted) || /guitarist/.test(wanted)) {
-        best = isVocalist(musician) && hasGuitar(musician) ? 1 : 0;
-      } else {
-        best = isVocalistInstrumentalistMusician(musician) ? 1 : 0;
-      }
+      const required = getRequiredAccompanyingInstruments(wanted);
+      best = isVocalist(musician) && (required.length ? required.some(instrument => hasInstrument(musician, instrument)) : isVocalistInstrumentalistMusician(musician)) ? 1 : 0;
     } else {
       for (const existingRole of skills) {
         const similarity = roleSimilarity(existingRole, wanted);
@@ -1044,18 +940,6 @@ const genreScore = (musician, wantedGenres = []) => {
   return overlap / wanted.length;
 };
 
-const isBassLike = (value = "") => {
-  const v = cleanRoleText(value);
-  return /\bbass\b|\bbassist\b|\bbass guitar\b/.test(v);
-};
-
-const isGuitarLike = (value = "") => {
-  const v = cleanRoleText(value);
-  return /\bguitar\b|\bguitarist\b|\bacoustic guitar\b|\belectric guitar\b/.test(
-    v,
-  );
-};
-
 const getRequiredAccompanyingInstruments = (
   primaryInstrument = "",
   secondaryInstruments = [],
@@ -1067,24 +951,8 @@ const getRequiredAccompanyingInstruments = (
   const out = new Set();
 
   for (const candidate of candidates) {
-    if (isGuitarLike(candidate)) out.add("guitar");
-    if (isBassLike(candidate)) out.add("bass");
-    if (
-      /\bkeys\b|\bkeyboard\b|\bpiano\b|\bkeyboardist\b|\bpianist\b/.test(
-        candidate,
-      )
-    ) {
-      out.add("keys");
-    }
-    if (/\bsax\b|\bsaxophone\b|\bsaxophonist\b/.test(candidate)) {
-      out.add("sax");
-    }
-    if (/\bviolin\b|\bviolinist\b/.test(candidate)) {
-      out.add("violin");
-    }
-    if (/\bpercussion\b|\bpercussionist\b/.test(candidate)) {
-      out.add("percussion");
-    }
+    const physical = candidate.replace(/^(?:(?:lead|backing|female|male)\s+)*(?:vocalist|singer)(?:\s+instrumentalist)?(?:\s+with)?[\s/-]*/, '').trim();
+    if (physical && !['vocalist','instrumentalist','female','male'].includes(physical)) out.add(physical);
   }
 
   return Array.from(out);
@@ -1171,6 +1039,9 @@ export const findMatchingMusiciansForDeputyJob = async ({
         } else if (!isVocalist(musician)) {
           return false;
         }
+        // Gender/lead-vocal requirements do not replace the accompanying
+        // instrument requirement (e.g. a female singer who must play guitar).
+        if (vocalistInstrumentalistOnly && requiredInstrumentsForVocalist.length && !requiredInstrumentsForVocalist.some(required => hasInstrument(musician, required))) return false;
       } else {
         if (!matchesRequestedGender(musician, requestedGender)) return false;
         if (!hasInstrument(musician, cleanedInstrument)) return false;
