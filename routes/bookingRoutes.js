@@ -1,6 +1,8 @@
 import { musicianCancellationNotice } from "../utils/musicianCancellationPolicy.js";
 import { hasBookedDJ } from '../utils/eventDetailsReminderVariant.js';
 import { musicianPaymentNotice } from '../utils/musicianPaymentTerms.js';
+import { clientBookingResponse, clientEventSheetFields } from '../utils/clientBookingPrivacy.js';
+import { musicianPaymentParagraphs } from '../utils/musicianPaymentCopy.js';
 import { getSectionAttachments } from "../utils/eventSheetAttachments.js";
 import {
   isSectionAttachmentImage,
@@ -54,6 +56,16 @@ import { resolveBookedActName } from "../utils/bookingDisplayName.js";
 import { isEncoreBooking, resolveEncoreSettlement } from "../utils/encoreSettlement.js";
 import { effectiveLineupRoles, lineupDisplayLabel, bookingExtras, additionalMusicianRoles } from "../utils/bookingLineupAdditions.js";
 const router = express.Router();
+// This router also serves the editable client sheet. Private band information
+// is available through the band PDF, never through its JSON responses.
+router.use((req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = value => {
+    res.set('Cache-Control', 'private, no-store');
+    return json(clientBookingResponse(value));
+  };
+  next();
+});
 // Older cached musician portals used this path. Keep the same ownership checks.
 router.post('/bookings/:id/withdraw', musicianAuth, withdrawMyBooking);
 router.get("/measurement", getBookingMeasurement);
@@ -1492,7 +1504,7 @@ const appendVenueDocumentAppendix = async (basePdfBuffer, answers = {}) => {
   return Buffer.from(await output.save());
 };
 
-export const buildEventSheetPdfBuffer = async (booking, act = null) => {
+export const buildEventSheetPdfBuffer = async (booking, act = null, { audience = 'client' } = {}) => {
   const doc = new PDFDocument({ margin: 42, size: "A4" });
   const chunks = [];
 
@@ -1767,14 +1779,16 @@ export const buildEventSheetPdfBuffer = async (booking, act = null) => {
   });
   doc.y = summaryTop + summaryBoxHeight + 18;
 
-  const payment = booking.musicianPaymentNotice || musicianPaymentNotice(booking);
-  sectionTitle('Payment for musicians', 380);
-  labelValue('Payment arrangement', payment.arrangement);
-  labelValue('Payment schedule', payment.timing);
-  labelValue('Performance funds', payment.fundsStatus);
-  labelValue('Payment terms', payment.terms);
-  labelValue('Agreement status', payment.agreementNote);
-  if (payment.clientExtension) labelValue('Agreed client payment date', payment.clientExtension);
+  if (audience === 'musician') {
+    sectionTitle('Your payment', 225);
+    for (const paragraph of musicianPaymentParagraphs(booking)) {
+      doc.font('Helvetica').fontSize(10).fillColor(dark);
+      const height = doc.heightOfString(paragraph, { width: contentWidth, lineGap: 3 });
+      ensureSpace(height + 12);
+      doc.text(paragraph, left, doc.y, { width: contentWidth, lineGap: 3 });
+      doc.moveDown(0.65);
+    }
+  }
 
   const cancellation = musicianCancellationNotice(booking);
   if (cancellation) {
@@ -2290,7 +2304,7 @@ router.get("/band-sheet/:token", async (req, res) => {
 
     const actId = bookingForPdf?.actsSummary?.[0]?.actId || bookingForPdf?.act || null;
     const act = actId ? await Act.findById(actId).lean() : null;
-    const pdf = await buildEventSheetPdfBuffer(bookingForPdf, act);
+    const pdf = await buildEventSheetPdfBuffer(bookingForPdf, act, { audience: 'musician' });
     const safeRef = String(booking.bookingId || booking._id).replace(/[^a-z0-9-_]+/gi, "-");
     res.set({
       "Content-Type": "application/pdf",
@@ -2494,7 +2508,7 @@ router.post("/notify-band", async (req, res) => {
       firstLineupLabel: bookingForPdf.actsSummary?.[0]?.lineupLabel,
     });
 
-    const pdfBuffer = await buildEventSheetPdfBuffer(bookingForPdf, actForPdf);
+    const pdfBuffer = await buildEventSheetPdfBuffer(bookingForPdf, actForPdf, { audience: 'musician' });
     const safeRef = String(ref || "event-sheet").replace(/[^a-z0-9-_]+/gi, "-");
 
     booking.eventSheet.bandPdfUrl = eventSheetPdfUrl;
@@ -2637,27 +2651,18 @@ router.post(
       // Update individual event-sheet fields instead of replacing the entire
       // object. Calendar invitations use bandSheetToken; replacing the object
       // during autosave used to erase that token and break every existing link.
-      const incomingEventSheet = eventSheet || {};
+      const incomingEventSheet = clientEventSheetFields(eventSheet);
       const eventSheetSet = Object.fromEntries(
         Object.entries(incomingEventSheet)
           .filter(([key]) => key !== "bandSheetToken" && key !== "updatedAt")
           .map(([key, value]) => [`eventSheet.${key}`, value]),
       );
-      const suppliedBandSheetToken = String(
-        incomingEventSheet.bandSheetToken || "",
-      ).trim();
-      if (suppliedBandSheetToken) {
-        eventSheetSet["eventSheet.bandSheetToken"] = suppliedBandSheetToken;
-      }
       eventSheetSet["eventSheet.updatedAt"] = new Date();
 
       const previousDoc = await Booking.findOneAndUpdate(
         filter,
         {
           $set: eventSheetSet,
-          ...(suppliedBandSheetToken
-            ? { $addToSet: { bandSheetTokens: suppliedBandSheetToken } }
-            : {}),
         },
         // Returning the pre-update document lets this endpoint detect the
         // false -> true transition atomically, preventing duplicate alerts
@@ -2676,11 +2681,7 @@ router.post(
           ...previousDoc,
           eventSheet: {
             ...(previousDoc.eventSheet || {}),
-            ...(eventSheet || {}),
-            bandSheetToken:
-              suppliedBandSheetToken ||
-              previousDoc.eventSheet?.bandSheetToken ||
-              "",
+            ...incomingEventSheet,
             updatedAt: new Date(),
           },
         };
