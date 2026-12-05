@@ -1203,7 +1203,6 @@ const registerDeputy = async (req, res) => {
     // Parse payload blobs
     const basicInfo = safeParse(body.basicInfo, {});
     const address = safeParse(body.address, musician.address || {});
-    const bank = safeParse(body.bank_account, musician.bank_account || {});
     const academic_credentials = hasBodyField("academic_credentials")
       ? safeParse(body.academic_credentials, [])
       : musician.academic_credentials || [];
@@ -1649,7 +1648,6 @@ const registerDeputy = async (req, res) => {
 
     // nested assigns
     musician.address = address;
-    musician.bank_account = bank;
     musician.academic_credentials = academic_credentials;
     musician.agreementCheckboxes = agreementCheckboxes;
     musician.paAndBackline = paAndBackline;
@@ -1860,8 +1858,6 @@ const registerDeputy = async (req, res) => {
     musician.markModified("djGearRequired");
     musician.markModified("backline");
     musician.markModified("additionalEquipment");
-    musician.bank_account = bank;
-    musician.markModified("bank_account");
 
     // Mark profile edit metadata when a user updates their own deputy profile
     if (isExistingMusician) {

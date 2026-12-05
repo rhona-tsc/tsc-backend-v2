@@ -243,6 +243,55 @@ router.post("/auth/logout", logoutMusician);
 const getAuthUserId = (req) =>
   req.user?.id || req.user?._id || req.user?.userId || req.user?.musicianId;
 
+const ownBankAccount = (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const id = getAuthUserId(req);
+  if (!['musician', 'deputy'].includes(req.user?.role) || !mongoose.isValidObjectId(id)) {
+    return res.status(403).json({ message: 'Sign in to your musician account.' });
+  }
+  req.bankAccountOwner = { _id: id, mergedIntoMusicianId: null, profileDeletedAt: null };
+  next();
+};
+
+router.get('/account/bank-details', verifyToken, ownBankAccount, async (req, res) => {
+  try {
+    const doc = await musicianModel.findOne(req.bankAccountOwner).select('bank_account').lean();
+    if (!doc) return res.status(404).json({ message: 'Musician account not found.' });
+    const bank = doc.bank_account;
+    const complete = Boolean(bank?.account_name?.trim() && /^\d{6}$/.test(bank.sort_code) && /^\d{8}$/.test(bank.account_number));
+    return res.json({ complete, ending: complete ? bank.account_number.slice(-4) : '' });
+  } catch {
+    return res.status(500).json({ message: 'Could not load your bank details status.' });
+  }
+});
+
+router.put('/account/bank-details', verifyToken, ownBankAccount, async (req, res) => {
+  const { accountName, accountType, sortCode, accountNumber, currentPassword } = req.body || {};
+  const sort = typeof sortCode === 'string' ? sortCode.replace(/[\s-]/g, '') : '';
+  const number = typeof accountNumber === 'string' ? accountNumber.replace(/\s/g, '') : '';
+  const name = typeof accountName === 'string' ? accountName.trim() : '';
+  if (!name || name.length > 150 || /^\s*[=+@-]/.test(name) || /[\u0000-\u001f\u007f]/.test(name) || !['Personal', 'Business'].includes(accountType) || !/^\d{6}$/.test(sort) || !/^\d{8}$/.test(number)) {
+    return res.status(400).json({ message: 'Enter the exact account name, account type, six-digit sort code and eight-digit account number.' });
+  }
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 256) {
+    return res.status(400).json({ message: 'Enter your current password to confirm the change.' });
+  }
+  try {
+    const doc = await musicianModel.findOne(req.bankAccountOwner).select('+password').lean();
+    if (!doc) return res.status(404).json({ message: 'Musician account not found.' });
+    if (!doc.password || !await bcrypt.compare(currentPassword, doc.password)) {
+      return res.status(403).json({ message: 'Current password is incorrect.' });
+    }
+    const result = await musicianModel.updateOne({ ...req.bankAccountOwner, password: doc.password }, { $set: {
+      bank_account: { account_name: name, account_type: accountType, sort_code: sort, account_number: number },
+    } }, { runValidators: true });
+    if (!result.matchedCount) return res.status(409).json({ message: 'Your account changed. Sign in again and retry.' });
+    return res.json({ complete: true, ending: number.slice(-4) });
+  } catch {
+    return res.status(500).json({ message: 'Could not save your bank details. Please try again.' });
+  }
+});
+
 const hashPassword = async (pw) => {
   const salt = await bcrypt.genSalt(10);
   return bcrypt.hash(String(pw), salt);

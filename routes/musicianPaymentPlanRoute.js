@@ -1,6 +1,7 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import { DateTime } from 'luxon';
+import { readPaymentExpectation } from '../utils/bookingPaymentExpectation.js';
 import { buildMusicianPaymentPlan } from '../services/musicianPaymentPlanService.js';
 import { createPaymentTermsProposal, createMusicianTermsProposal, applyClientPaymentAgreement, invitePaymentTermsParticipants, proposalView, runBandBalanceUpdates } from '../services/bandPaymentWorkflowService.js';
 import { tellerooFinanceView, checkTellerooConnection, linkTellerooRecipient } from '../services/tellerooPaymentService.js';
@@ -16,7 +17,7 @@ router.get('/', async (req, res) => {
     if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Choose a valid month.' });
     const start = DateTime.fromISO(`${month}-01`, { zone: 'Europe/London' });
     if (!start.isValid) return res.status(400).json({ message: 'Choose a valid month.' });
-    const bookings = await mongoose.connection.collection('bookingboarditems').find({ eventDateISO: { $gte: start.toISODate(), $lte: start.endOf('month').toISODate() } }).project({ bookingRef: 1, agent: 1, importMetadata: 1, agreedClientPaymentDateISO: 1, musicianPaymentAgreement: 1, eventDateISO: 1, invoiceDueDateISO: 1, bandSize: 1, lineupSlots: 1, status: 1, bookingStatus: 1, cancelled: 1, cancelledAt: 1, cancellation: 1, balancePaid: 1, balancePaymentReceived: 1, invoicePaid: 1, assignedMusicians: 1, 'bookingDetails.assignedMusicians': 1, payments: 1 }).maxTimeMS(10000).limit(2000).toArray();
+    const bookings = await mongoose.connection.collection('bookingboarditems').find({ eventDateISO: { $gte: start.toISODate(), $lte: start.endOf('month').toISODate() } }).project({ bookingRef: 1, clientFirstNames: 1, bookerName: 1, agent: 1, importMetadata: 1, agreedClientPaymentDateISO: 1, musicianPaymentAgreement: 1, eventDateISO: 1, invoiceDueDateISO: 1, paymentExpectation: 1, bandSize: 1, lineupSlots: 1, status: 1, bookingStatus: 1, cancelled: 1, cancelledAt: 1, cancellation: 1, balancePaid: 1, balancePaymentReceived: 1, invoicePaid: 1, assignedMusicians: 1, 'bookingDetails.assignedMusicians': 1, payments: 1 }).maxTimeMS(10000).limit(2000).toArray();
     const members = bookings.flatMap(b => b.assignedMusicians?.length ? b.assignedMusicians : b.bookingDetails?.assignedMusicians || []);
     const ids = [...new Set(members.map(m => String(m.musicianId || '')).filter(id => mongoose.isValidObjectId(id)))].map(id => new mongoose.Types.ObjectId(id));
     const emails = [...new Set(members.map(m => String(m.email || '').trim().toLowerCase()).filter(Boolean))];
@@ -31,13 +32,28 @@ router.get('/', async (req, res) => {
     const bookingIds = new Set(bookings.map(b => String(b._id)));
     res.set('Cache-Control', 'private, no-store');
     const starling = await starlingFinanceView(musicians);
-    return res.json({ ...result, payments: result.payments.map(item => starling.outstanding.find(p => p.key === item.key) || item), starling, notices: (notices.results || []).filter(n => bookingIds.has(n.bookingId)), noticesEnabled: notices.enabled === true, proposals: await Promise.all(proposals.map(proposalView)), month, noticeTimingConfirmed: true, bookings: bookings.map(b => ({ _id: String(b._id), bookingRef: b.bookingRef, eventDate: b.eventDateISO, invoiceDueDate: b.invoiceDueDateISO })) });
+    return res.json({ ...result, payments: result.payments.map(item => starling.outstanding.find(p => p.key === item.key) || item), starling, notices: (notices.results || []).filter(n => bookingIds.has(n.bookingId)), noticesEnabled: notices.enabled === true, proposals: await Promise.all(proposals.map(proposalView)), month, noticeTimingConfirmed: true, bookings: bookings.map(b => ({ _id: String(b._id), bookingRef: b.bookingRef, clientName: b.clientFirstNames || b.bookerName, eventDate: b.eventDateISO, invoiceDueDate: b.invoiceDueDateISO, paymentExpectation: b.paymentExpectation })) });
   } catch (error) {
     console.error('Could not build musician payment plan:', error.message);
     return res.status(500).json({ message: 'Could not load the musician payment plan.' });
   }
 });
 const starlingAction = fn => async (req, res) => { try { return await fn(req, res); } catch (error) { return res.status(409).json({ message: error.message }); } };
+router.put('/bookings/:id/payment-expectation', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Choose a valid booking.' });
+  const expectation = readPaymentExpectation(req.body);
+  if (!expectation) return res.status(400).json({ message: 'Choose who gave the update and enter a valid expected date or range.' });
+  try {
+    const result = await mongoose.connection.collection('bookingboarditems').updateOne(
+      { _id: new mongoose.Types.ObjectId(req.params.id) },
+      { $set: { paymentExpectation: { ...expectation, recordedAt: new Date(), recordedBy: req.user.email } } },
+    );
+    if (!result.matchedCount) return res.status(404).json({ message: 'Booking not found.' });
+    return res.json({ saved: true });
+  } catch {
+    return res.status(500).json({ message: 'Could not save the payment update.' });
+  }
+});
 router.put('/starling/settings', starlingAction(async (req, res) => res.json(await saveStarlingSettings(req.body, req.user.email))));
 router.put('/starling/payees/:id', starlingAction(async (req, res) => res.json(await saveStarlingPayee(req.params.id, req.body, req.user.email))));
 router.post('/starling/legacy/:bookingId/:musicianId', starlingAction(async (req, res) => res.json(await reconcileStarlingLegacy(req.params.bookingId, req.params.musicianId, req.body, req.user.email))));

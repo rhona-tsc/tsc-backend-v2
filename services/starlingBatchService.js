@@ -89,7 +89,7 @@ export async function starlingFinanceView(extraMusicians = []) {
   const availablePayees = await coll('starlingpayees').find({ _id: { $in: allMusicians.map(m => String(m._id)) } }).toArray();
   const payeeSetup = allMusicians.filter(m => !isPayeMusician(m) && !m.privateTestProfile && !m.profileDeletedAt && !m.mergedIntoMusicianId).map(m => {
     let verified = false; try { verified = availablePayees.find(p => p._id === String(m._id))?.bankFingerprint === starlingBankFingerprint(m.bank_account, secret()); } catch {}
-    return { musicianId: String(m._id), name: [m.firstName, m.lastName].filter(Boolean).join(' '), accountName: m.bank_account?.account_name || '', verified };
+    return { musicianId: String(m._id), name: [m.firstName, m.lastName].filter(Boolean).join(' '), accountName: m.bank_account?.account_name || '', accountType: m.bank_account?.account_type || '', verified };
   });
   return { activationDate: context.settings.activationDate, templateReady: Boolean(context.settings.template), headers: context.settings.template?.headers || [], monday: context.clock.weekday === 1, ready: context.plan.payments.filter(p => p.state === 'due'), outstanding: context.plan.payments.filter(p => !['already_paid', 'paye', 'paye_review', 'cancelled'].includes(p.state)), payees: payeeSetup, batches };
 }

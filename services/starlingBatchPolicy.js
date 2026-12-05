@@ -16,11 +16,15 @@ export function parseStarlingTemplate(csv) {
 }
 export function starlingBankFingerprint(bank, secret) {
   if (!secret || !/^\d{6}$/.test(bank?.sort_code || '') || !/^\d{8}$/.test(bank?.account_number || '') || !String(bank?.account_name || '').trim()) throw new Error('Complete current bank details are required.');
-  return createHmac('sha256', secret).update(JSON.stringify([bank.sort_code, bank.account_number, bank.account_name.trim().toLowerCase()])).digest('hex');
+  const details = [bank.sort_code, bank.account_number, bank.account_name.trim().toLowerCase()];
+  if (bank.account_type) details.push(bank.account_type);
+  return createHmac('sha256', secret).update(JSON.stringify(details)).digest('hex');
 }
 export function validateStarlingPayee(bank, details) {
   const clean = v => String(v || '').trim();
   if (!['PRIVATE', 'BUSINESS'].includes(details.legalType)) throw new Error('Choose an individual or business bank account.');
+  const expectedType = { Personal: 'PRIVATE', Business: 'BUSINESS' }[bank?.account_type];
+  if (expectedType && details.legalType !== expectedType) throw new Error('The account type must match the type saved by the musician.');
   const name = details.legalType === 'BUSINESS' ? clean(details.businessName) : [clean(details.firstName), clean(details.lastName)].filter(Boolean).join(' ');
   if (!name || name.length > 255 || /[\r\n]/.test(name) || /^[=+@-]/.test(name) || name.toLowerCase().replace(/\s+/g, ' ') !== clean(bank?.account_name).toLowerCase().replace(/\s+/g, ' ')) throw new Error('The payee name must exactly match the account name saved in the musician profile.');
   if (details.legalType === 'PRIVATE' && (!clean(details.firstName) || !clean(details.lastName))) throw new Error('Enter the account holder’s first and last names.');

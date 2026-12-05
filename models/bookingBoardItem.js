@@ -322,6 +322,14 @@ const BookingBoardItemSchema = new mongoose.Schema(
     clientPaymentAgreement: { type: mongoose.Schema.Types.Mixed, default: undefined },
     starlingLegacyClearances: { type: mongoose.Schema.Types.Mixed, default: undefined },
     agreedClientPaymentDateISO: { type: String, default: undefined },
+    paymentExpectation: {
+      source: { type: String, enum: ['client', 'agent'] },
+      from: String,
+      by: String,
+      note: String,
+      recordedAt: Date,
+      recordedBy: String,
+    },
     invoiceDueDateISO: { type: String }, // payment due date
     originalBookingTotal: { type: Number, default: undefined },
     grossValue: { type: Number, default: 0 },

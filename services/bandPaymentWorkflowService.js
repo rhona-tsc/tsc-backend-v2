@@ -7,6 +7,7 @@ import { nextBandBalanceUpdate, bandNoticeForRecipient, paymentTermsDecision, pa
 import { sendEmail } from '../utils/sendEmail.js';
 import { MONDAY_PAYMENT_TERMS, MONDAY_PAYMENT_TERMS_VERSION } from '../utils/musicianPaymentTerms.js';
 import { isPayeMusician } from '../utils/musicianPayrollClassification.js';
+import { buildMusicianPaymentEmailHtml, buildTscEmailFooterText } from '../utils/tscEmailBranding.js';
 
 const db = () => mongoose.connection.db;
 const collection = name => db().collection(name);
@@ -97,7 +98,12 @@ export async function sendBandMessageOnce(key, recipient, message, state = null,
   try { await events.insertOne({ _id: key, musicianId: recipient.musicianId, bookingId: state?.bookingId || null, kind: state?.kind || 'consent', status: 'sending', createdAt: new Date(), subject: message.subject }); }
   catch (error) { if (error.code === 11000) return { musicianId: recipient.musicianId, state: 'already_recorded' }; throw error; }
   let sent;
-  try { sent = await send({ to: recipient.email, subject: message.subject, text: message.body, messageId: `<${randomUUID()}@thesupremecollective.co.uk>` }); }
+  try {
+    const firstName = String(recipient.name || '').trim().split(/\s+/)[0] || 'there';
+    const text = state ? `Hi ${firstName},\n\n${message.body}\n\nWarmest wishes,\nRhona ✨` : message.body;
+    const html = state ? buildMusicianPaymentEmailHtml({ title: 'An update on your gig payment', text }) : undefined;
+    sent = await send({ to: recipient.email, subject: message.subject, text: state ? `${text}\n\n${buildTscEmailFooterText()}` : text, html, messageId: `<${randomUUID()}@thesupremecollective.co.uk>` });
+  }
   catch { sent = { ok: false }; }
   const accepted = sent?.ok === true && (sent.accepted || []).some(email => String(email).toLowerCase() === recipient.email.toLowerCase());
   await events.updateOne({ _id: key }, { $set: { status: accepted ? 'sent' : 'needs_review', messageId: sent?.messageId || '', completedAt: new Date() } });
