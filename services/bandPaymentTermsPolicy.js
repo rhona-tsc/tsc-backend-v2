@@ -76,12 +76,13 @@ export function nextBandBalanceUpdate(booking, last = null, asOf = new Date()) {
     expectation,
     'I’ll let you know when the money reaches us.',
     run ? `If it arrives in time, we expect to include your fee in the ${run} run, in line with your agreed terms.` : '',
-    eventDate >= today && dueDate <= eventDate ? `If ${payer} asks to move the payment date to after the performance, I’ll share the proposed date with the band so everyone can have their say before we respond.` : '',
+    'If a later payment is agreed with the band, we’ll let you know which Monday run to expect.',
+    eventDate >= today && dueDate <= eventDate ? 'If the client or agent asks to move the payment date to after the performance, I’ll share the proposed date with the band so everyone can have their say before we respond.' : '',
   ]);
 }
 
 export function bandNoticeForRecipient(message, person) {
   if (!message || !isPayeMusician(person)) return message;
-  const paragraphs = message.body.split('\n\n').filter(paragraph => !/in line with your agreed terms/.test(paragraph));
+  const paragraphs = message.body.split('\n\n').filter(paragraph => !/in line with your agreed terms|which Monday run to expect/.test(paragraph));
   return { ...message, body: [...paragraphs, 'Your earnings for this booking are handled through PAYE payroll, so the Monday contractor payment run does not apply to you.'].join('\n\n') };
 }

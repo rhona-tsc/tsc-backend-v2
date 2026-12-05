@@ -33,6 +33,7 @@ import requireStaffAuth from "./middleware/requireStaffAuth.js";
 import musicianPaymentPlanRouter from "./routes/musicianPaymentPlanRoute.js";
 import bandPaymentTermsRouter from "./routes/bandPaymentTermsRoute.js";
 import { runBandBalanceUpdates } from './services/bandPaymentWorkflowService.js';
+import { runMusicianPaymentIntroductions } from './services/musicianPaymentIntroService.js';
 import { runTellerooPayments } from './services/tellerooPaymentService.js';
 import { prepareStarlingMondayBatch } from './services/starlingBatchService.js';
 import voiceEnquiryRoutes from './routes/voiceEnquiryRoutes.js';
@@ -647,6 +648,7 @@ app.use(voiceIvrRoutes);
 
 connectDB()
   .then(async () => {
+    deliverMusicianPaymentIntroductions();
     startSocialHighlightImportWorker();
     startHighlightVettingWorker();
     startVoiceVoicemailWorker();
@@ -1057,6 +1059,21 @@ cron.schedule('*/15 * * * *', async () => {
   try { await runBandBalanceUpdates(); }
   catch (error) { console.error('Band balance updates failed:', error.message); }
 }, { timezone: 'Europe/London' });
+
+let introducingMusicianPayments = false;
+async function deliverMusicianPaymentIntroductions() {
+  if (introducingMusicianPayments || process.env.RENDER_SERVICE_NAME !== 'tsc-backend-v2' || process.env.IS_PULL_REQUEST === 'true' || mongoose.connection.db?.databaseName !== 'tsc2025') return;
+  introducingMusicianPayments = true;
+  try {
+    const result = await runMusicianPaymentIntroductions();
+    if (result.eligible || result.unresolvedSlots) console.log('Musician payment introductions:', result);
+  } catch (error) {
+    console.error('Musician payment introductions need checking:', error.message);
+  } finally {
+    introducingMusicianPayments = false;
+  }
+}
+cron.schedule('*/5 * * * *', deliverMusicianPaymentIntroductions, { timezone: 'Europe/London' });
 
 cron.schedule('*/15 * * * *', async () => {
   try { await runTellerooPayments(); }

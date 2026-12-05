@@ -64,7 +64,7 @@ export const buildTscEmailFooterText = () => [
   `WhatsApp: ${WHATSAPP_URL}`,
 ].join('\n');
 
-export const buildMusicianPaymentEmailHtml = ({ title, text }) => `
+export const buildMusicianPaymentEmailHtml = ({ title, text, action }) => `
   <div style="background:#f3f4f6;padding:24px 16px;font-family:Arial,Helvetica,sans-serif;color:#111;">
     <div style="max-width:720px;margin:0 auto;">
       <div style="background:#111;border-radius:24px 24px 0 0;text-align:center;padding:24px;">
@@ -73,6 +73,7 @@ export const buildMusicianPaymentEmailHtml = ({ title, text }) => `
       </div>
       <div style="background:#fff;border:1px solid #e8e8e8;border-radius:0 0 24px 24px;padding:26px;">
         ${text.split('\n\n').map(paragraph => `<p style="margin:0 0 16px;font-size:15px;line-height:1.75;">${escapeEmailHtml(paragraph).replace(/\n/g, '<br />')}</p>`).join('')}
+        ${action ? `<p style="margin:0 0 16px;"><a style="color:#a82d30;font-weight:700;" href="${escapeEmailHtml(action.url)}">${escapeEmailHtml(action.label)}</a></p>` : ''}
         ${buildTscEmailFooter({ audience: 'musician' })}
       </div>
     </div>
