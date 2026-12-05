@@ -542,17 +542,20 @@ lastLoginAt: { type: Date, default: null, index: true },
    bank_account: {
       sort_code: {
         type: String,
+        select: false,
         default: "",
         set: (v) => (v ?? "").toString().replace(/\D/g, ""),
       },
       account_number: {
         type: String,
+        select: false,
         default: "",
         set: (v) => (v ?? "").toString().replace(/\D/g, ""),
       },
-      account_name: { type: String, default: "" },
+      account_name: { type: String, select: false, default: "" },
       account_type: {
         type: String,
+        select: false,
         enum: ["Personal", "Business", ""],
         default: "",
       },

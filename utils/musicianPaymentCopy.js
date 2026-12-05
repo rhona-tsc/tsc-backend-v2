@@ -1,5 +1,6 @@
-import { musicianPaymentNotice } from './musicianPaymentTerms.js';
+import { localISO, musicianPaymentNotice } from './musicianPaymentTerms.js';
 import { isEncoreBooking } from './encoreSettlement.js';
+import { paymentExpectationSentence } from './bookingPaymentExpectation.js';
 
 const dateLabel = iso => new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London',
@@ -20,7 +21,9 @@ export function musicianPaymentParagraphs(booking, asOf = new Date()) {
       const payer = isEncoreBooking(booking) ? 'the agent' : 'the client or booking agent';
       const expectedRun = notice.expectedFundsDate && notice.plannedMonday
         ? `, but is expected on Monday ${dateLabel(notice.plannedMonday)}` : '';
-      paragraphs.push(`We are still waiting for payment from ${payer}.${notice.expectedFundsDate ? ` Payment is expected on ${dateLabel(notice.expectedFundsDate)}.` : ''} We will let you know when it arrives. Your payment date remains provisional until then${expectedRun}.`);
+      const recordedUpdate = paymentExpectationSentence(notice.paymentExpectation, localISO(asOf));
+      const expectedReceipt = notice.expectedFundsDate && !recordedUpdate ? ` Payment is expected on ${dateLabel(notice.expectedFundsDate)}.` : '';
+      paragraphs.push(`We are still waiting for payment from ${payer}.${expectedReceipt}${recordedUpdate ? ` ${recordedUpdate}` : ''} We will let you know when it arrives. Your payment date remains provisional until then${expectedRun}.`);
     }
     paragraphs.push(notice.agreementStatus === 'agreed'
       ? 'The current band has agreed to this payment arrangement.'
