@@ -59,6 +59,7 @@ export async function manageOriginalRevision({ submissionId, action, user, note 
       if (['open', 'request'].includes(action) ? !contributor : !manager) throw fail('You cannot change this recording session', 403);
       if (!project || !round || !reservation || submission.state !== 'submitted' || String(project.currentRoundId) !== String(round._id) || !['open', 'reopened', 'review'].includes(round.state) || round.closeReason === 'next_round_opened' || ['cancelled', 'archived', 'paused', 'approved_master'].includes(project.state) || !['submitted', 'active'].includes(reservation.state) || reservation.slotHeld === false) throw fail('Only a pending submission in the current round can be revised');
       if (String(reservation.musicianId) !== String(submission.musicianId) || String(reservation.projectId) !== String(project._id) || String(reservation.roundId) !== String(round._id)) throw fail('The recording reservation does not match this submission');
+      if (round.selectionSealedAt) throw fail('Selection has started for this round. Ask the owner to reopen the round before arranging another revision.');
       const request = submission.revisionRequest;
       if (['approve', 'decline'].includes(action)) {
         if (request?.status !== 'pending' || !requestId || request.id !== requestId) throw fail('This revision request has changed; refresh before responding');

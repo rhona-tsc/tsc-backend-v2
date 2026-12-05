@@ -75,7 +75,7 @@ export async function deliverOriginalRoundLifecycleNotifications({ emailSender =
         // Older queued invitation records did not include roundId in their payload.
         if (invitation && !round) round = await Round.findById(invitation.roundId).lean();
         eligible = eligible && invitation && String(invitation.projectId) === String(project._id) && String(invitation.invitedMusicianId) === String(job.recipientMusicianId)
-          && ['pending', 'accepted'].includes(invitation.state) && round && String(project.currentRoundId) === String(round._id) && ['open', 'reopened'].includes(round.state)
+          && ['pending', 'accepted'].includes(invitation.state) && round && !round.applicationsClosedAt && String(project.currentRoundId) === String(round._id) && ['open', 'reopened'].includes(round.state)
           && (!invitation.expiresAt || new Date(invitation.expiresAt) > now) && !isOriginalRoundExpired(round, now)
           && eligibleRoundRoles(round).some(role => roleKey(role) === roleKey(invitation.roleName));
         if (eligible) eligible = originalParticipation(await loadOriginalMembership(project), job.recipientMusicianId, now).canAccess;

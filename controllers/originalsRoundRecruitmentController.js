@@ -9,7 +9,7 @@ export async function announceCurrentOriginalRound(req, res) {
     const project = await requireOriginalProjectManager(req, res, round.projectId);
     if (!project) return;
     const now = new Date();
-    if (project.moderation?.status !== 'approved' || !['live','foundation_open','role_round_open'].includes(project.state) || String(project.currentRoundId) !== String(round._id) || round.type !== 'instrument' || !['open','reopened'].includes(round.state) || (round.closesAt && new Date(round.closesAt) <= now)) return res.status(409).json({ success: false, message: 'Only the current open instrument round can be announced.' });
+    if (round.applicationsClosedAt || project.moderation?.status !== 'approved' || !['live','foundation_open','role_round_open'].includes(project.state) || String(project.currentRoundId) !== String(round._id) || round.type !== 'instrument' || !['open','reopened'].includes(round.state) || (round.closesAt && new Date(round.closesAt) <= now)) return res.status(409).json({ success: false, message: 'Only the current open instrument round can be announced.' });
     // The same round can only request this campaign once, whether selected at
     // opening or later. A pending marker is recovered by the notification worker.
     if (!round.recruitmentEmailRequestedAt) {

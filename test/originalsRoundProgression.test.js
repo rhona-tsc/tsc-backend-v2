@@ -12,7 +12,7 @@ const now=new Date('2026-11-05T16:00:00Z');
 const setup=t=>originalsTransactionStore(t,{
  projects:[{_id:projectId,ownerId:owner,currentRoundId:old,state:'foundation_open',title:'Original test',requestedRoles:[{name:'Click'},{name:'Vocal'},{name:'Guitar'}]}],
  rounds:[{_id:old,projectId,type:'foundation',eligibleRoles:['Click'],state:'open',sequence:0}],
- reservations:[{_id:'win',projectId,roundId:old,musicianId:winner,roleName:'Click',state:'submitted',slotHeld:true},{_id:'working',projectId,roundId:old,musicianId:other,roleName:'Click',state:'active',slotHeld:true,expiresAt:new Date('2030-01-01')},{_id:'pending',projectId,roundId:old,musicianId:submitted,roleName:'Click',state:'submitted',slotHeld:true}],
+ reservations:[{_id:'win',projectId,roundId:old,musicianId:winner,roleName:'Click',state:'submitted',slotHeld:true},{_id:'working',projectId,roundId:old,musicianId:other,roleName:'Click',state:'active',slotHeld:true,expiresAt:new Date(+now-1)},{_id:'pending',projectId,roundId:old,musicianId:submitted,roleName:'Click',state:'submitted',slotHeld:true}],
  submissions:[{_id:'selected',projectId,roundId:old,reservationId:'win',musicianId:winner,roleName:'Click',category:'contribution',state:'accepted',selectionMode:'whole_take',takes:[{stemAssetId:'chosen'}]},{_id:'unselected',projectId,roundId:old,reservationId:'pending',musicianId:submitted,roleName:'Click',category:'contribution',state:'submitted',takes:[{stemAssetId:'unused'}]}],
  assets:[{_id:'chosen',kind:'take_stem',state:'active'},{_id:'unused',kind:'take_stem',state:'active'},{_id:'new-recording',kind:'take_stem',state:'active',ownerId:other,reservationId:'working'}],
  invitations:[{_id:'old-invite',roundId:old,state:'pending'}],
@@ -45,10 +45,10 @@ test('a stale submit cannot restore a reservation after the project advances',as
  const s=setup(t);await advance();await assert.rejects(originalSubmissionCommit.run({reservationId:'working',musicianId:other,payload:{projectId,roundId:old,reservationId:'working',musicianId:other,roleName:'Click',takes:[{stemAssetId:'new-recording'}]},now}),/round has closed/);assert.equal(s.data.reservations[1].state,'cancelled');assert.equal(s.data.submissions.length,2);
 });
 test('a take committed immediately before advancement is included in the closed alternatives',async t=>{
- const s=setup(t);await originalSubmissionCommit.run({reservationId:'working',musicianId:other,payload:{projectId,roundId:old,reservationId:'working',musicianId:other,roleName:'Click',category:'contribution',takes:[{stemAssetId:'new-recording'}]},now});assert.equal(s.data.submissions.at(-1).state,'submitted');assert.equal(s.data.submissions.at(-1).submitterConfirmationPending,true);await advance();assert.equal(s.data.submissions.at(-1).state,'rejected');assert.equal(s.data.assets.at(-1).state,'hidden');assert.equal(s.data.reservations[1].state,'cancelled');
+ const s=setup(t);s.data.reservations[1].expiresAt=new Date(+now+3600000);await originalSubmissionCommit.run({reservationId:'working',musicianId:other,payload:{projectId,roundId:old,reservationId:'working',musicianId:other,roleName:'Click',category:'contribution',takes:[{stemAssetId:'new-recording'}]},now});assert.equal(s.data.submissions.at(-1).state,'submitted');assert.equal(s.data.submissions.at(-1).submitterConfirmationPending,true);await advance();assert.equal(s.data.submissions.at(-1).state,'rejected');assert.equal(s.data.assets.at(-1).state,'hidden');assert.equal(s.data.reservations[1].state,'cancelled');
 });
 test('a failed submission transaction leaves no confirmation marker or reserved-place change',async t=>{
- const s=setup(t),before=structuredClone(s.data),create=Submission.create;
+ const s=setup(t);s.data.reservations[1].expiresAt=new Date(+now+3600000);const before=structuredClone(s.data),create=Submission.create;
  t.mock.method(Submission,'create',async(...args)=>{await create(...args);throw new Error('Submission storage interrupted');});
  await assert.rejects(originalSubmissionCommit.run({reservationId:'working',musicianId:other,payload:{projectId,roundId:old,reservationId:'working',musicianId:other,roleName:'Click',category:'contribution',takes:[{stemAssetId:'new-recording'}]},now}),/storage interrupted/);
  assert.deepEqual(s.data,before);

@@ -13,7 +13,7 @@ const conflict = message => Object.assign(new Error(message), { status: 409 });
 export const eligibleRoundRoles = round => round?.type === 'foundation' ? round.eligibleRoles || [] : round?.roleName ? [round.roleName] : [];
 
 export async function createOriginalRecordingReservation({ round, musicianId, roleName, anonymous = false, creditName = '', agreementAcceptanceId, futureReservationId, now = new Date() }) {
-  if (!['open','reopened'].includes(round.state) || isOriginalRoundExpired(round, now)) throw conflict('This round is closed');
+  if (round.applicationsClosedAt || !['open','reopened'].includes(round.state) || isOriginalRoundExpired(round, now)) throw conflict('This round is closed to new applicants. Existing recording windows are unaffected.');
   if (!eligibleRoundRoles(round).some(role => roleKey(role) === roleKey(roleName))) throw conflict('Choose a role in this round');
   await requireCurrentOriginalAgreement({ agreementAcceptanceId, projectId: round.projectId, musicianId, roleName, type: originalAgreementType(round) });
   await releaseUnsignedOriginalAdvancePlaces(round.projectId);
@@ -53,7 +53,7 @@ export async function createOriginalRecordingReservation({ round, musicianId, ro
 }
 
 export async function activateOriginalRoleReservations({ project, round, now = new Date() }) {
-  if (!round || String(project.currentRoundId) !== String(round._id) || !['open','reopened'].includes(round.state) || isOriginalRoundExpired(round, now)) return;
+  if (!round || round.applicationsClosedAt || String(project.currentRoundId) !== String(round._id) || !['open','reopened'].includes(round.state) || isOriginalRoundExpired(round, now)) return;
   if (["cancelled","archived","paused","approved_master"].includes(project.state)) return;
   const waiting = await Future.find({ projectId: project._id, $or: [{ state: { $in: ['waiting', 'awaiting_agreement'] } }, { state: 'activated', activeReservationId: null }], roleKey: { $in: eligibleRoundRoles(round).map(roleKey) } }).sort({ createdAt: 1, _id: 1 }).lean();
   if (!waiting.length) return;

@@ -1,4 +1,5 @@
 import Future from '../models/originalRoleReservationModel.js';
+import { requireOriginalRecordingWindowsComplete } from './originalsRoundFairnessService.js';
 import { requireOriginalTemporaryReplacements } from './originalsTemporaryStemService.js';
 import mongoose from 'mongoose';
 import Project from '../models/originalProjectModel.js';
@@ -31,6 +32,7 @@ export async function advanceOriginalRound({ projectId, fromRoundId, type, roleN
       const unusedPartRemoved = previous?.state === 'cancelled' && previous.closeReason === 'requested_part_removed'
         && previous.type === 'instrument' && !project.requestedRoles.some(role => key(role.name) === key(previous.roleName));
       if (!previous || (!['open', 'reopened', 'review', 'closed'].includes(previous.state) && !unusedPartRemoved)) throw conflict('The current round is unavailable');
+      await requireOriginalRecordingWindowsComplete(previous._id, { session, now });
       const accepted = await Submission.find({ projectId: project._id, roundId: previous._id, state: 'accepted' }).session(session).lean();
       if (!accepted.length && !unusedPartRemoved) throw conflict('Approve a submission in the current round before opening the next one');
       if (unusedPartRemoved && (await Submission.exists({ roundId: previous._id }).session(session)

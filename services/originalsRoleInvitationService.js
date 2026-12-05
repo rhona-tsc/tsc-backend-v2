@@ -11,7 +11,7 @@ export async function originalRoleInvitationEligible({ job, project, musicianRep
     Round.findById(job.roundId).lean(),
     musicianRepository.findOne({ _id: job.musicianId, ...originalInstrumentFilter(job.roleName) }).select('_id email firstName role status profileDeletedAt privateTestProfile').lean(),
   ]);
-  if (!round || !['open','reopened'].includes(round.state) || round.roleName !== job.roleName || (round.closesAt && new Date(round.closesAt) <= now) || !musician || !planOriginalsLaunchAudience([musician]).recipients.some(m => m.email === job.to)) return false;
+  if (!round || round.applicationsClosedAt || !['open','reopened'].includes(round.state) || round.roleName !== job.roleName || (round.closesAt && new Date(round.closesAt) <= now) || !musician || !planOriginalsLaunchAudience([musician]).recipients.some(m => m.email === job.to)) return false;
   const snapshot = await loadOriginalMembership(project);
   if (originalParticipation(snapshot, job.musicianId, now).blockedRoles.includes(job.roleName.toLowerCase())) return false;
   if (snapshot.reservations.some(r => String(r.roundId) === String(round._id) && String(r.musicianId) === String(job.musicianId) && (r.state === 'submitted' || r.state === 'active' && new Date(r.expiresAt) > now))) return false;

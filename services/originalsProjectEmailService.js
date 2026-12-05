@@ -143,6 +143,11 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         ? project.state === 'pending_moderation' && project.moderation?.status === 'pending' && new Date(project.moderation.submittedAt).getTime() === new Date(job.submittedAt).getTime()
         : project.moderation?.status === 'approved' && !['cancelled', 'archived', 'paused'].includes(project.state));
       let to = job.to;
+      if (job.kind === 'round_ready' && eligible) {
+        eligible = await originalRoundReadyEligible(job, project, now);
+        const owner = eligible && await musicianRepository.findById(project.ownerId).select('email').lean();
+        if (eligible) to = String(owner?.email || project.ownerEmail || '').trim().toLowerCase();
+      }
       if (job.kind === 'role_invitation' && eligible) eligible = await originalRoleInvitationEligible({ job, project, musicianRepository, now });
       if (job.kind === 'project_update' && eligible) {
         const recipient = await musicianRepository.findById(job.musicianId).select('email profileDeletedAt').lean();
@@ -226,3 +231,4 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
     }
   }
 }
+import { originalRoundReadyEligible } from './originalsRoundReadyService.js';

@@ -1,5 +1,6 @@
 import { validateOriginalTemporaryStem, saveOriginalTemporaryStem } from '../services/originalsTemporaryStemService.js';
 import { validateOriginalRecordingSelection } from '../services/originalsRecordingSelectionService.js';
+import { acceptAfterOriginalRecordingWindows, extendOriginalRecordingWindow } from '../services/originalsRoundFairnessService.js';
 import { saveOriginalGuideReplacement, validateGuideReplacement } from '../services/originalsGuideReplacementService.js';
 import { queueOriginalRoundInvitations } from '../services/originalsRoundRecruitmentService.js';
 import { authoriseOriginalAsset } from '../services/originalsAssetAccessService.js';
@@ -440,15 +441,11 @@ export const decideReservationExtension = async (req, res) => {
     if (!await requireOriginalProjectManager(req, res, reservation.projectId)) return;
     const hours = Number(req.body?.hours);
     if (![12, 24].includes(hours)) return res.status(400).json({ success: false, message: "Choose a 12 or 24 hour extension" });
-    reservation.extensionRequest.status = "approved";
-    reservation.extensionRequest.decidedAt = new Date();
-    reservation.extensionRequest.hours = hours;
-    reservation.extensionCount += 1;
-    reservation.expiresAt = new Date(reservation.expiresAt.getTime() + hours * 60 * 60 * 1000);
-    await reservation.save();
+    const extended = await extendOriginalRecordingWindow({ reservationId: reservation._id, hours });
     await audit({ projectId: reservation.projectId, roundId: reservation.roundId, reservationId: reservation._id, type: "extension_approved", user: req.user, metadata: { hours } });
-    return res.json({ success: true, reservation });
+    return res.json({ success: true, reservation: extended });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     console.error("❌ decideReservationExtension error:", error);
     return res.status(500).json({ success: false, message: "Failed to grant extension" });
   }
@@ -566,7 +563,10 @@ export const decideOriginalSubmission = async (req, res) => {
     submission.decidedAt = new Date();
     submission.decidedBy = objectId(getOriginalsUserId(req.user)) || null;
     if (submission.state === 'accepted' && (!submission.category || submission.category === 'contribution')) submission.approvedChatPending = true;
-    await submission.save();
+    if (submission.state === 'accepted') {
+      await acceptAfterOriginalRecordingWindows({ roundId: submission.roundId, commit: session => submission.save({ session }) });
+      submission.$session?.(null);
+    } else await submission.save();
     if (submission.state === 'rejected') {
       const assetIds = submission.outputAssetId
         ? [submission.outputAssetId]
@@ -625,6 +625,9 @@ export const reopenOriginalRound = async (req, res) => {
     round.openedAt = new Date();
     round.closesAt = null;
     round.clockStartedAt = null;
+    round.applicationsClosedAt = null;
+    round.applicationsClosedBy = null;
+    round.selectionSealedAt = null;
     round.closedAt = null;
     round.closeReason = clean(req.body?.reason) || "reopened_by_owner";
     await round.save();
@@ -671,7 +674,7 @@ export const openNextOriginalRound = async (req, res) => {
 export const inviteOriginalMusician = async (req, res) => {
   try {
     const round = await originalRoundModel.findOne({ _id: req.params.roundId, state: { $in: ["open", "reopened"] } });
-    if (!round) return res.status(409).json({ success: false, message: "Invitations require an open round" });
+    if (!round || round.applicationsClosedAt) return res.status(409).json({ success: false, message: "This round is closed to new applicants" });
     if (!await requireOriginalProjectManager(req, res, round.projectId)) return;
     const invitedMusicianId = objectId(req.body?.musicianId);
     const musician = invitedMusicianId ? await musicianModel.findById(invitedMusicianId).select("_id firstName lastName email privateTestProfile profileDeletedAt") : null;

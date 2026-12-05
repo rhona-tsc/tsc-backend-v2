@@ -39,11 +39,11 @@ export async function prepareOriginalRoundClock(round) {
 export async function startOriginalRoundClock(roundId, reservedAt) {
   // Compare-and-set makes simultaneous first reservations share one deadline.
   const started = await originalRoundModel.findOneAndUpdate({
-    _id: roundId, state: { $in: ['open', 'reopened'] }, clockStartedAt: null,
+    _id: roundId, state: { $in: ['open', 'reopened'] }, applicationsClosedAt: null, clockStartedAt: null,
   }, { $set: { clockStartedAt: reservedAt, closesAt: getOriginalRoundDeadline(reservedAt) } }, { new: true });
   if (started) {
     await originalInvitationModel.updateMany({ roundId, state: 'pending' }, { $set: { expiresAt: started.closesAt } });
     return started;
   }
-  return originalRoundModel.findOne({ _id: roundId, state: { $in: ['open', 'reopened'] } });
+  return originalRoundModel.findOneAndUpdate({ _id: roundId, state: { $in: ['open', 'reopened'] }, applicationsClosedAt: null }, { $inc: { submissionSerial: 1 } }, { new: true });
 }

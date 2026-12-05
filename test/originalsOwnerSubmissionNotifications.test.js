@@ -51,7 +51,8 @@ test('review badge counts pending submissions across recording, mix and master c
 test('review status endpoint is owner/manager only and returns no recordings or identities', async t => {
   t.mock.method(Project,'findById',()=>({lean:async()=>({_id:projectId,ownerId})}));
   let queries=0;
-  t.mock.method(Submission,'find',filter=>{queries++;assert.deepEqual(filter,{projectId,state:'submitted'});return{select:()=>({lean:async()=>[{_id:'pending',revision:1,state:'submitted'}]})};});
+  t.mock.method(Reservation,'find',()=>({select:()=>({lean:async()=>[]})}));
+  t.mock.method(Submission,'find',filter=>{queries++;assert.deepEqual(filter,{projectId});return{select:()=>({lean:async()=>[{_id:'pending',revision:1,state:'submitted'}]})};});
   let res=response();await getOriginalReviewStatus({params:{id:projectId},user:{id:musicianId}},res);assert.equal(res.code,403);assert.equal(queries,0);
   res=response();await getOriginalReviewStatus({params:{id:projectId},user:{id:ownerId}},res);assert.equal(res.code,200);assert.equal(res.body.pendingCount,1);assert.equal(res.headers['Cache-Control'],'no-store');assert.deepEqual(Object.keys(res.body).sort(),['pendingCount','signature','success']);
 });

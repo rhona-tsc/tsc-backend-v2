@@ -10,7 +10,7 @@ export const publicOriginalProject = (project, { round, reservations = [], submi
   const accepted = new Set(submissions.filter(s => s.state === 'accepted').map(s => s.roleName?.trim().toLowerCase()));
   const failed = new Set(submissions.filter(s => ['rejected','withdrawn','retracted'].includes(s.state)).map(s => String(s.reservationId)));
   const occupied = reservations.filter(r => r.slotHeld !== false && !failed.has(String(r._id)) && (r.state === 'submitted' || r.state === 'active' && new Date(r.expiresAt) > new Date())).length;
-  const open = round && ['open','reopened'].includes(round.state) && !isOriginalRoundExpired(round);
+  const open = round && !round.applicationsClosedAt && ['open','reopened'].includes(round.state) && !isOriginalRoundExpired(round);
   return {
     _id: project._id, title: project.title, description: project.description, genres: project.genres || [],
     ownerName: originalOwnerDisplayName(project), state: project.state,

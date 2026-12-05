@@ -79,6 +79,8 @@ test('manual closures and already-started clocks are not reset', async t => {
 test('the first successful reservation starts one clock; later racers cannot extend it', async t => {
   let stored;
   t.mock.method(Round, 'findOneAndUpdate', async (query, update) => {
+    assert.equal(query.applicationsClosedAt, null);
+    if (!('clockStartedAt' in query)) return stored;
     assert.equal(query.clockStartedAt, null);
     if (stored) return null;
     stored = { _id: 'round', ...update.$set }; return stored;

@@ -8,7 +8,7 @@ import { renderOriginalRoundStory } from './originalRoundStoryRenderer.js';
 import { isOriginalsEnabled } from './originalsPolicyService.js';
 
 export function eligibleOriginalRoundStory(project, round, now = new Date()) {
-  return Boolean(project && round && project.moderation?.status === 'approved' && ['live','foundation_open','role_round_open'].includes(project.state)
+  return Boolean(project && round && !round.applicationsClosedAt && project.moderation?.status === 'approved' && ['live','foundation_open','role_round_open'].includes(project.state)
     && String(project.currentRoundId) === String(round._id) && round.type === 'instrument' && ['open','reopened'].includes(round.state)
     && (!round.closesAt || new Date(round.closesAt) > now));
 }
