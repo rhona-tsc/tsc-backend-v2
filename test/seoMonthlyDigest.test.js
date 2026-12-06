@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import SeoKeywordTracker from "../models/seoKeywordTrackerModel.js";
 import SeoKeywordSnapshot from "../models/seoKeywordSnapshotModel.js";
+import SeoGoogleAiTraffic from "../models/seoGoogleAiTrafficModel.js";
 import SeoAiSnapshot from "../models/seoAiSnapshotModel.js";
 import { google } from "googleapis";
 import { buildSeoDigestEmail, buildSeoSnapshot, completedMonthPeriods, runSeoMonthlyReport } from "../services/seoKeywordService.js";
@@ -34,6 +35,7 @@ test("an already emailed monthly digest is reused and the processing lease is re
   assert.ok(updates[1].update.$unset.monthlyReportLeaseUntil !== undefined);
 });
 test("organic results survive AI storage failure and retain weighted positions and null missing rankings", async t => {
+  t.mock.method(SeoGoogleAiTraffic, "findOne", () => ({ lean: async () => null }));
   const previous = process.env.GOOGLE_SEARCH_CONSOLE_CREDENTIALS;
   process.env.GOOGLE_SEARCH_CONSOLE_CREDENTIALS = "{}";
   t.after(() => { if (previous === undefined) delete process.env.GOOGLE_SEARCH_CONSOLE_CREDENTIALS; else process.env.GOOGLE_SEARCH_CONSOLE_CREDENTIALS = previous; });

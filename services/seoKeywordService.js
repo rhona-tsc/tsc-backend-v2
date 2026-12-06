@@ -1,5 +1,7 @@
 import { google } from "googleapis";
 import { randomUUID } from "node:crypto";
+import SeoGoogleAiTraffic from "../models/seoGoogleAiTrafficModel.js";
+import { trafficMetric, buildLandingPageRows, renderTrafficSummary } from "./seoTrafficSummary.js";
 import SeoKeywordTracker from "../models/seoKeywordTrackerModel.js";
 import SeoKeywordSnapshot from "../models/seoKeywordSnapshotModel.js";
 import sendEmail from "../utils/sendEmail.js";
@@ -126,14 +128,14 @@ export const getOrCreateSeoTracker = async () => {
   return tracker;
 };
 
-const queryPeriod = async ({ propertyUrl, startDate, endDate }) => {
+const queryPeriod = async ({ propertyUrl, startDate, endDate, dimensions = ["query", "page"] }) => {
   const searchconsole = await getSearchConsole();
   const response = await searchconsole.searchanalytics.query({
     siteUrl: propertyUrl,
     requestBody: {
       startDate,
       endDate,
-      dimensions: ["query", "page"],
+      dimensions,
       rowLimit: 25000,
       dataState: "final",
       type: "web",
@@ -245,12 +247,30 @@ export const buildSeoSnapshot = async ({ tracker, periods = completedMonthPeriod
       return result;
     });
 
+  let organicSummary;
+  try {
+    const [nowTotals, oldTotals, nowPages, oldPages] = await Promise.all([
+      queryPeriod({ propertyUrl: tracker.propertyUrl, startDate: periods.periodStart, endDate: periods.periodEnd, dimensions: [] }),
+      queryPeriod({ propertyUrl: tracker.propertyUrl, startDate: periods.comparisonStart, endDate: periods.comparisonEnd, dimensions: [] }),
+      queryPeriod({ propertyUrl: tracker.propertyUrl, startDate: periods.periodStart, endDate: periods.periodEnd, dimensions: ["page"] }),
+      queryPeriod({ propertyUrl: tracker.propertyUrl, startDate: periods.comparisonStart, endDate: periods.comparisonEnd, dimensions: ["page"] }),
+    ]);
+    organicSummary = { status: "complete", current: trafficMetric(nowTotals[0]), previous: trafficMetric(oldTotals[0]), pages: buildLandingPageRows(nowPages, oldPages) };
+  } catch { organicSummary = { status: "unavailable" }; }
+  let googleAiTraffic = null;
+  try {
+    const [currentAi, previousAi] = await Promise.all([
+      SeoGoogleAiTraffic.findOne({ propertyUrl: tracker.propertyUrl, periodStart: periods.periodStart, periodEnd: periods.periodEnd }).lean(),
+      SeoGoogleAiTraffic.findOne({ propertyUrl: tracker.propertyUrl, periodStart: periods.comparisonStart, periodEnd: periods.comparisonEnd }).lean(),
+    ]);
+    if (currentAi) googleAiTraffic = { current: currentAi.metrics, previous: previousAi?.metrics || null, importedAt: currentAi.importedAt };
+  } catch { /* An optional traffic import must not prevent the monthly digest. */ }
   let aiVisibility;
   try { aiVisibility = await getAiVisibility({ tracker, periods, collect: collectAi }); }
   catch { aiVisibility = { status: "unavailable", summary: [], samples: [] }; }
   return SeoKeywordSnapshot.findOneAndUpdate(
     { propertyUrl: tracker.propertyUrl, periodStart: periods.periodStart },
-    { ...periods, propertyUrl: tracker.propertyUrl, rows, aiVisibility },
+    { ...periods, propertyUrl: tracker.propertyUrl, rows, aiVisibility, organicSummary, googleAiTraffic },
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
 };
@@ -285,6 +305,7 @@ export const buildSeoDigestEmail = snapshot => {
     <div style="font-family:Arial,sans-serif;color:#0f172a;max-width:900px;margin:auto">
       <h1 style="font-size:24px">Monthly SEO &amp; AI visibility digest</h1>
       <p>${snapshot.periodStart} to ${snapshot.periodEnd}, compared with ${snapshot.comparisonStart} to ${snapshot.comparisonEnd}.</p>
+      ${renderTrafficSummary(snapshot)}
       <h2>Google organic search</h2>
       <p><strong>${visible.length}</strong> tracked keywords · <strong>${improving}</strong> improving · <strong>${declining}</strong> declining</p>
       <table style="width:100%;border-collapse:collapse;font-size:14px">

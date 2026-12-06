@@ -5,7 +5,7 @@ const sampleSchema = new mongoose.Schema({
   status: { type: String, enum: ["observed", "no_overview", "unavailable"] },
   mentioned: { type: Boolean, default: null },
   cited: { type: Boolean, default: null },
-  citationStatus: String,
+  citationStatus: String, unresolvedReferenceCount: Number,
   citations: [{ _id: false, title: String, url: String }],
   excerpt: String, model: String, error: String,
   artistMentions: { type: [String], default: [] },

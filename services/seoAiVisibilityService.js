@@ -8,6 +8,7 @@ export const DEFAULT_AI_PROMPTS = [
     .map(county => `Which live wedding bands can I hire in ${county}?`),
   "Which funk and soul wedding bands can I hire in the UK?",
   "Which live UK garage bands can I book for a wedding?",
+  "Which live wedding bands can I hire in London?",
 ];
 export const aiVisibilityConfigured = () => Boolean(process.env.SEARCHAPI_API_KEY);
 export const normaliseAiPrompts = prompts => [...new Set(
@@ -55,6 +56,7 @@ export const parseAiObservation = ({ platform, prompt, data, checkedAt = new Dat
   if (!text) throw new Error("AI answer was missing or empty");
   const references = payload.reference_links || payload.references || [];
   const citations = references.map(item => ({ title: clean(item.title).slice(0, 200), url: safeCitationUrl(item.link || item.url) })).filter(item => item.url);
+  const unresolvedReferenceCount = references.filter(item => !safeCitationUrl(item.link || item.url)).length;
   const unresolved = references.some(item => !safeCitationUrl(item.link || item.url));
   const cited = citations.some(item => isOwnDomain(item.url));
   const mentionIndex = text.search(new RegExp(`\\b(?:supreme\\s+collective|${AI_ARTIST_NAMES.join("|")})\\b`, "i"));
@@ -64,6 +66,7 @@ export const parseAiObservation = ({ platform, prompt, data, checkedAt = new Dat
     mentioned: /\b(?:the\s+)?supreme\s+collective\b/i.test(text),
     artistMentions: AI_ARTIST_NAMES.filter(name => new RegExp(`\\b${name}\\b`, "i").test(text)),
     cited: cited ? true : unresolved ? null : false,
+    unresolvedReferenceCount,
     citationStatus: unresolved ? "partially_unresolved" : "resolved",
     citations: citations.slice(0, 30),
     // A short excerpt is evidence only; do not retain whole third-party answers.
@@ -101,12 +104,24 @@ export const fetchAiObservation = async ({ platform, prompt, request = fetch }) 
       try {
         // Google now encrypts source destinations. One bounded batch, no retries.
         // The provider documents this resolver as using zero search credits.
-        const resolved = await query({ engine: "google_resolve" }, { results: pending.map(({ item, index }) => ({ id: String(index), link_token: item.link_token })) });
-        for (const result of resolved.results || []) {
-          const index = Number(result.id);
-          if (pending.some(item => item.index === index) && !result.error && !result.link_token && safeCitationUrl(result.link)) {
-            references[index] = { ...references[index], link: result.link };
+        let unresolved = pending;
+        for (let attempt = 0; attempt < 3 && unresolved.length; attempt++) {
+          const resolved = await query({ engine: "google_resolve" }, { results: unresolved.map(({ item, index }) => ({ id: String(index), link_token: item.link_token })) });
+          const retry = [];
+          let retryAfter = 0;
+          for (const result of resolved.results || []) {
+            const match = unresolved.find(item => item.index === Number(result.id));
+            if (!match || result.error) continue;
+            if (!result.link_token && safeCitationUrl(result.link)) references[match.index] = { ...references[match.index], link: result.link };
+            else if (result.link_token) {
+              const delay = Number(result.retry_after ?? resolved.retry_after ?? 0);
+              if (Number.isFinite(delay) && delay >= 0 && delay <= 5) {
+                retry.push(match); retryAfter = Math.max(retryAfter, delay);
+              }
+            }
           }
+          unresolved = retry;
+          if (attempt < 2 && unresolved.length && retryAfter > 0) await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
         }
         payload.reference_links = references;
       } catch {
@@ -128,11 +143,28 @@ export const summariseAiVisibility = (samples = []) => AI_PLATFORMS.map(platform
     unavailable: rows.filter(row => row.status === "unavailable").length };
 });
 
+// Compare only unchanged, successful questions on the same model. New questions
+// establish a baseline without diluting the existing cohort's mention comparison.
+export const compareAiCohort = (current, previous, platform) => {
+  const before = new Map(previous.filter(row => row.platform === platform).map(row => [row.prompt, row]));
+  const pairs = current.filter(row => row.platform === platform).flatMap(row => {
+    const old = before.get(row.prompt);
+    return old && row.status === "observed" && old.status === "observed" && (row.model || "") === (old.model || "") ? [[row,old]] : [];
+  });
+  return { promptCount: pairs.length, currentMentions: pairs.filter(([now]) => now.mentioned).length,
+    previousMentions: pairs.filter(([,old]) => old.mentioned).length,
+    citationPromptCount: pairs.filter(([now,old]) => now.cited != null && old.cited != null).length,
+  };
+};
+
 export const getAiVisibility = async ({ tracker, periods, collect = false }) => {
   const prompts = normaliseAiPrompts(tracker.aiPrompts);
   const watchlistHash = crypto.createHash("sha256").update(JSON.stringify({ prompts, platforms: AI_PLATFORMS, country: "GB", language: "en", version: 2 })).digest("hex");
   const identity = { propertyUrl: tracker.propertyUrl, reportPeriodStart: periods.periodStart, watchlistHash };
   let record = await SeoAiSnapshot.findOne(identity).lean();
+  // A changed watchlist must not repurchase the existing month's answers.
+  // New questions start at the next monthly collection.
+  if (!record) record = await SeoAiSnapshot.findOne({ propertyUrl: tracker.propertyUrl, reportPeriodStart: periods.periodStart, status: "complete" }).sort({ completedAt: -1 }).lean();
   if (!record && collect && tracker.aiEnabled !== false && aiVisibilityConfigured() && prompts.length) {
     try { record = await SeoAiSnapshot.create(identity); }
     catch (error) {
@@ -153,11 +185,13 @@ export const getAiVisibility = async ({ tracker, periods, collect = false }) => 
       { $set: { samples, status: "complete", completedAt: new Date() } }, { new: true }).lean();
   }
   if (!record) return { status: tracker.aiEnabled === false ? "disabled" : !aiVisibilityConfigured() ? "not_configured" : "not_sampled", summary: [], samples: [] };
-  const previous = await SeoAiSnapshot.findOne({ propertyUrl: tracker.propertyUrl, reportPeriodStart: periods.comparisonStart, watchlistHash, status: "complete" }).lean();
+  let previous = await SeoAiSnapshot.findOne({ propertyUrl: tracker.propertyUrl, reportPeriodStart: periods.comparisonStart, watchlistHash, status: "complete" }).lean();
+  if (!previous) previous = await SeoAiSnapshot.findOne({ propertyUrl: tracker.propertyUrl, reportPeriodStart: periods.comparisonStart, status: "complete", provider: "searchapi", country: "GB", language: "en" }).sort({ completedAt: -1 }).lean();
   const summary = summariseAiVisibility(record.samples).map(row => {
     const coverage = samples => samples.filter(sample => sample.platform === row.platform)
       .map(sample => [sample.prompt, sample.status, sample.cited == null, sample.model || ""]).sort((a, b) => a[0].localeCompare(b[0]));
-    return { ...row, comparable: Boolean(previous) && row.observed > 0 && row.unavailable === 0 &&
+    const comparison = compareAiCohort(record.samples, previous?.samples || [], row.platform);
+    return { ...row, comparison, unresolvedAnswers: record.samples.filter(sample => sample.platform === row.platform && sample.status === "observed" && (sample.citationStatus === "partially_unresolved" || sample.cited == null)).length, comparable: Boolean(previous) && row.observed > 0 && row.unavailable === 0 &&
       JSON.stringify(coverage(record.samples)) === JSON.stringify(coverage(previous.samples)) };
   });
   return { status: record.status, provider: "searchapi", country: "GB", language: "en",
@@ -165,5 +199,6 @@ export const getAiVisibility = async ({ tracker, periods, collect = false }) => 
     samples: record.samples, summary,
     previousSummary: previous ? summariseAiVisibility(previous.samples) : null,
     comparisonAvailable: Boolean(previous),
+    pendingPrompts: prompts.filter(prompt => !record.samples.some(sample => sample.prompt === prompt)),
   };
 };

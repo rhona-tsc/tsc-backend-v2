@@ -27,6 +27,8 @@ const snapshotSchema = new mongoose.Schema(
     comparisonStart: { type: String, required: true },
     comparisonEnd: { type: String, required: true },
     rows: { type: [rowSchema], default: [] },
+    organicSummary: { type: mongoose.Schema.Types.Mixed, default: null },
+    googleAiTraffic: { type: mongoose.Schema.Types.Mixed, default: null },
     aiVisibility: { type: mongoose.Schema.Types.Mixed, default: null },
     emailedAt: Date,
   },
