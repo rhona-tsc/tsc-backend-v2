@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { originalsTransactionStore } from './helpers/originalsTransactionStore.js';
-import { deliverOriginalRoundLifecycleNotifications, buildOriginalPrivateInvitationEmail } from '../services/originalsRoundLifecycleNotificationService.js';
+import { deliverOriginalRoundLifecycleNotifications, buildOriginalPrivateInvitationEmail, buildOriginalRoundClosedEmail, buildOriginalSubmissionNotSelectedEmail } from '../services/originalsRoundLifecycleNotificationService.js';
 import { allowOriginalInvitationRequest } from '../services/originalsInvitationAccessService.js';
 import Notification from '../models/originalNotificationModel.js';
 const projectId='111111111111111111111111',owner='222222222222222222222222',selected='333333333333333333333333',other='444444444444444444444444',second='555555555555555555555555',old='666666666666666666666666',current='777777777777777777777777';
@@ -16,7 +16,7 @@ function setup(t) {return originalsTransactionStore(t,{
 
 test('round closure emails each unselected reserved musician once, including someone who has not submitted',async t=>{
  const s=setup(t),sent=[];await deliverOriginalRoundLifecycleNotifications({now,emailSender:async mail=>{sent.push(mail);return{ok:true};}});
- assert.deepEqual(sent.map(mail=>mail.to).sort(),['other@example.test','second@example.test']);assert.ok(sent.every(mail=>/stop recording/.test(mail.text)));assert.ok(sent.every(mail=>/Any accepted contribution or other role/.test(mail.text)));assert.equal(s.data.rounds[0].closureNotificationsPending,false);
+ assert.deepEqual(sent.map(mail=>mail.to).sort(),['other@example.test','second@example.test']);assert.ok(sent.every(mail=>/time, care and interest/.test(mail.text)));assert.ok(sent.every(mail=>/Any contribution already accepted/.test(mail.text)));assert.ok(sent.every(mail=>!mail.text.includes('please stop recording')));assert.equal(s.data.rounds[0].closureNotificationsPending,false);
  assert.ok(sent.every(mail=>!mail.bcc&&!mail.cc));
  await deliverOriginalRoundLifecycleNotifications({now,emailSender:()=>assert.fail('no duplicate delivery')});assert.equal(s.data.notifications.length,2);assert.ok(s.data.notifications.every(n=>n.state==='sent'));
 });
@@ -73,4 +73,21 @@ test('invitation SMTP retries retain the hidden monitoring copy without re-sendi
  await deliverOriginalRoundLifecycleNotifications({now,emailSender});assert.equal(s.data.notifications[0].state,'queued');
  await deliverOriginalRoundLifecycleNotifications({now:new Date(+now+300000),emailSender});assert.equal(s.data.notifications[0].state,'sent');
  await deliverOriginalRoundLifecycleNotifications({now:new Date(+now+300000),emailSender});assert.equal(attempts,2);
+});
+test('unselected emails thank musicians, explain non-selection and protect their recordings without abrupt commands',()=>{
+ const project={_id:projectId,title:'<Song>'};
+ for(const mail of [buildOriginalRoundClosedEmail({project,roleNames:['Drums'],firstName:'<Nikolas>'}),buildOriginalSubmissionNotSelectedEmail({project,submission:{roleName:'Drums',decisionNote:'<Feedback>\nThank you'},firstName:'<Nikolas>'})]){
+  assert.match(mail.subject,/Thank you/);assert.match(mail.text,/remain yours and won’t be used/);assert.match(mail.text,/another|other Originals/);assert.doesNotMatch(mail.text,/please stop recording|Your remaining.*place is now closed/);assert.doesNotMatch(mail.html,/<Song>|<Nikolas>|<Feedback>/);assert.match(mail.html,/&lt;Song&gt;/);
+ }
+});
+test('new direct non-selection emails include owner feedback and deliver once; historic rejection jobs are not backfilled',async t=>{
+ const s=setup(t);s.data.rounds[0].closureNotificationsPending=false;s.data.invitations=[];
+ s.data.submissions.push({_id:'declined',projectId,musicianId:other,state:'rejected',revision:2,roleName:'Drums',decisionNote:'Thanks for the time you put in.'});
+ s.data.notifications.push({_id:'new-job',projectId,recipientMusicianId:other,eventKey:'new',template:'originals_submission_not_selected',payload:{submissionId:'declined',revision:2},state:'queued',sendAfter:now,attempts:0},{_id:'old-job',projectId,recipientMusicianId:other,eventKey:'old',template:'originals_submission_rejected',payload:{submissionId:'declined'},state:'queued',sendAfter:now,attempts:0});
+ const sent=[];await deliverOriginalRoundLifecycleNotifications({now,emailSender:async mail=>{sent.push(mail);return{ok:true};}});assert.equal(sent.length,1);assert.match(sent[0].text,/A note from the project owner/);assert.equal(sent[0].to,'other@example.test');
+ await deliverOriginalRoundLifecycleNotifications({now,emailSender:()=>assert.fail('duplicate')});assert.equal(s.data.notifications.find(n=>n._id==='old-job').state,'queued');
+});
+test('stale non-selection emails are cancelled after a recording is reinstated',async t=>{
+ const s=setup(t);s.data.rounds[0].closureNotificationsPending=false;s.data.invitations=[];s.data.submissions.push({_id:'reinstated',projectId,musicianId:other,state:'accepted',revision:1,roleName:'Drums'});s.data.notifications.push({_id:'job',projectId,recipientMusicianId:other,eventKey:'reinstated',template:'originals_submission_not_selected',payload:{submissionId:'reinstated',revision:1},state:'queued',sendAfter:now,attempts:0});
+ await deliverOriginalRoundLifecycleNotifications({now,emailSender:()=>assert.fail('obsolete decision')});assert.equal(s.data.notifications[0].state,'cancelled');
 });

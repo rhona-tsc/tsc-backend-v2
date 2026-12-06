@@ -593,8 +593,8 @@ export const decideOriginalSubmission = async (req, res) => {
         projectId: submission.projectId,
         recipientMusicianId: submission.musicianId,
         eventKey: `submission:${submission._id}:${submission.state}`,
-        template: submission.state === "accepted" ? "originals_submission_accepted" : "originals_submission_rejected",
-        payload: { submissionId: String(submission._id), roleName: submission.roleName, note },
+        template: submission.state === "accepted" ? "originals_submission_accepted" : "originals_submission_not_selected",
+        payload: { submissionId: String(submission._id), revision: submission.revision || 1, roleName: submission.roleName, note },
       });
     } catch (error) {
       if (error?.code !== 11000) throw error;
