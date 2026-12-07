@@ -126,6 +126,7 @@ import musicianEmailPreferencesRoutes from './routes/musicianEmailPreferencesRou
 import originalsRoutes from "./routes/originalsRoutes.js";
 import { runOriginalsAutomation } from "./services/originalsAutomationService.js";
 import regularDeputiesRoutes from "./routes/regularDeputiesRoutes.js";
+import deputyRecruitmentRoutes from "./routes/deputyRecruitmentRoutes.js";
 import venueRoutes from "./routes/venueRoutes.js";
 import locationPageRoutes from "./routes/locationPageRoutes.js";
 import {
@@ -796,6 +797,7 @@ app.use("/api/originals", originalsRoutes);
 // Deployment capability only; no roster or musician data is exposed here.
 app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true,paOfferDutySafety:true,cataloguePricingVisibility:true,whatsappDeliveryProgress:true,savedClientAutomationWording:true,djEventDetailsReminders:true,bookingFeedbackDecember3:true,musicianDietaryReminders:true}));
 app.use("/api/regular-deputies", regularDeputiesRoutes);
+app.use("/api/deputy-recruitment", deputyRecruitmentRoutes);
 app.use("/api/venue-email-preferences", venueEmailPreferencesRoutes);
 app.use("/api/venues", venueRoutes);
 app.use("/api/locations", locationPageRoutes);
