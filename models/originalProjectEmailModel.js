@@ -5,9 +5,10 @@ import mongoose from 'mongoose';
 const schema = new mongoose.Schema({
   projectId: { type: mongoose.Schema.Types.ObjectId, ref: 'originalproject', required: true },
   eventKey: { type: String, required: true, unique: true },
-  kind: { type: String, enum: ['moderation', 'launch', 'role_invitation', 'submission', 'submission_confirmation', 'revision', 'project_update', 'round_ready'], required: true },
+  kind: { type: String, enum: ['moderation', 'launch', 'role_invitation', 'submission', 'submission_confirmation', 'revision', 'project_update', 'round_ready', 'role_digest'], required: true },
   roundId: { type: mongoose.Schema.Types.ObjectId, ref: 'originalround', default: null },
   roleName: String,
+  digestProjects: { type: [{ projectId: mongoose.Schema.Types.ObjectId, roundId: mongoose.Schema.Types.ObjectId, roleName: String }], default: undefined },
   campaignKey: String,
   updateBatchId: String,
   updateBefore: { type: mongoose.Schema.Types.Mixed },

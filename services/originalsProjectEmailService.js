@@ -1,3 +1,4 @@
+import { prepareOriginalInstrumentDigest } from './originalsInstrumentDigestService.js';
 import crypto from 'node:crypto';
 import ProjectEmail from '../models/originalProjectEmailModel.js';
 import Preferences from '../models/musicianEmailPreferenceModel.js';
@@ -143,6 +144,11 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         ? project.state === 'pending_moderation' && project.moderation?.status === 'pending' && new Date(project.moderation.submittedAt).getTime() === new Date(job.submittedAt).getTime()
         : project.moderation?.status === 'approved' && !['cancelled', 'archived', 'paused'].includes(project.state));
       let to = job.to;
+      if (job.kind === 'role_digest') {
+        const digest = await prepareOriginalInstrumentDigest(job, { projectRepository, musicianRepository, preferenceRepository, assetRepository, now });
+        eligible = Boolean(digest);
+        if (digest) Object.assign(job, digest);
+      }
       if (job.kind === 'round_ready' && eligible) {
         eligible = await originalRoundReadyEligible(job, project, now);
         const owner = eligible && await musicianRepository.findById(project.ownerId).select('email').lean();
@@ -213,11 +219,11 @@ export async function deliverOriginalProjectEmails({ emailSender = sendEmail, em
         job.html = job.html.replaceAll('ORIGINALS_INVITATION_AUDIO_URL', escapeInvitationUrl(playback.audioUrl)).replaceAll('ORIGINALS_INVITATION_LISTEN_URL', escapeInvitationUrl(playback.listenUrl));
         job.text = job.text.replaceAll('ORIGINALS_INVITATION_LISTEN_URL', playback.listenUrl);
       }
-      const result = await emailSender({ musicianPreferences: true, ...(['launch','role_invitation'].includes(job.kind) ? { opportunityCategory: 'originals' } : {}), to, subject: job.subject, text: job.text, html: job.html });
+      const result = await emailSender({ musicianPreferences: true, ...(['launch','role_invitation','role_digest'].includes(job.kind) ? { opportunityCategory: 'originals' } : {}), to, subject: job.subject, text: job.text, html: job.html });
       if (!result?.ok) throw new Error(result?.error || 'Email was not accepted');
       await emailRepository.updateOne(filter, { $set: { state: result.skipped ? 'cancelled' : 'sent', leaseExpiresAt: null, lastError: '', messageId: result.messageId || '', sentAt: result.skipped ? null : new Date() } });
     } catch (error) {
-      const providerBackoff = ['launch','role_invitation'].includes(job.kind) && /invalid login|username and password not accepted|too many login attempts|daily.{0,30}(?:limit|quota)|sending quota exceeded/i.test(String(error.message));
+      const providerBackoff = ['launch','role_invitation','role_digest'].includes(job.kind) && /invalid login|username and password not accepted|too many login attempts|daily.{0,30}(?:limit|quota)|sending quota exceeded/i.test(String(error.message));
       const dailyQuota = /daily|sending quota/i.test(String(error.message));
       const retryAt = new Date(now.getTime() + (providerBackoff ? (dailyQuota ? 24 : 1) * 3600000 : 300000));
       if (job.attempts >= 5) console.error('Originals project email exhausted delivery retries:', job._id, error.message);

@@ -23,7 +23,13 @@ export async function processOriginalRoundStory(job, { project, round, guide, co
   if (!connection.ready) { job.lastError = connection.reason; await job.save(); return; }
   if (!job.mediaUrl) {
     if (!guide) { job.lastError = 'Waiting for an audio guide.'; await job.save(); return; }
-    job.guideAssetId = guide._id; job.mediaUrl = await render(job, guide); await job.save();
+    if (job.guideAssetId && String(job.guideAssetId) !== String(guide._id)) {
+      job.render = {}; // No provider container exists yet: rebuild from the latest guide.
+    }
+    job.guideAssetId = guide._id;
+    const mediaUrl = await render(job, guide);
+    if (!mediaUrl) { job.status = 'processing'; job.lastError = 'Preparing the story video in the background.'; await job.save(); return; }
+    job.mediaUrl = mediaUrl; await job.save();
   }
   // A previously prepared story must not publish a superseded guide.
   if (job.guideAssetId && String(job.guideAssetId) !== String(guide?._id)) {
@@ -52,7 +58,7 @@ export async function runOriginalRoundStories({ now = new Date() } = {}) {
   const connection = await publisherConnection(publisherSettings, { revealToken: true });
   // One job per pass, claimed atomically across web processes. Provider final
   // requests are never automatically repeated after an ambiguous interruption.
-  const job = await OriginalRoundStory.findOneAndUpdate({ projectId: { $in: settings.projectIds }, status: { $in: ['queued','processing'] }, leaseUntil: { $lte: now } }, { $set: { leaseUntil: new Date(now.getTime() + 10 * 60000) } }, { new: true, sort: { createdAt: 1 } });
+  const job = await OriginalRoundStory.findOneAndUpdate({ projectId: { $in: settings.projectIds }, status: { $in: ['queued','processing'] }, leaseUntil: { $lte: now } }, { $set: { leaseUntil: new Date(now.getTime() + 10 * 60000) } }, { new: true, sort: { updatedAt: 1, createdAt: 1 } });
   if (!job) return;
   try {
     const [project, round, guide] = await Promise.all([Project.findById(job.projectId).lean(), Round.findById(job.roundId).lean(), Asset.findOne({ projectId: job.projectId, kind: 'guide_track', state: 'active', mimeType: /^audio\// }).sort({ createdAt: -1 }).lean()]);
@@ -60,6 +66,6 @@ export async function runOriginalRoundStories({ now = new Date() } = {}) {
       const [freshProject, freshRound, freshGuide, freshSettings] = await Promise.all([Project.findById(job.projectId).lean(), Round.findById(job.roundId).lean(), Asset.findOne({ projectId: job.projectId, kind: 'guide_track', state: 'active', mimeType: /^audio\// }).sort({ createdAt: -1 }).lean(), OriginalStorySettings.findById('original-rounds').lean()]);
       return freshSettings?.enabled && freshSettings.audience === 'public' && freshSettings.projectIds.some(id => String(id) === String(job.projectId)) && eligibleOriginalRoundStory(freshProject, freshRound) && String(freshGuide?._id) === String(job.guideAssetId);
     } });
-  } catch (error) { job.lastError = error.message; await job.save(); }
+  } catch (error) { job.lastError = error.message; if (error.code === 'STORY_RENDER_TIMEOUT') job.status = 'needs_check'; await job.save(); }
   finally { await OriginalRoundStory.updateOne({ _id: job._id }, { $set: { leaseUntil: new Date(0) } }); }
 }

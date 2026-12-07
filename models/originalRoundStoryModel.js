@@ -7,6 +7,11 @@ export const OriginalRoundStory = mongoose.models.OriginalRoundStory || mongoose
   title: String, roleName: String, guideAssetId: mongoose.Schema.Types.ObjectId,
   audience: { type: String, enum: ['public'], default: 'public' },
   mediaUrl: String, status: { type: String, default: 'queued', index: true },
+  render: {
+    posterPublicId: String, audioTransformation: mongoose.Schema.Types.Mixed,
+    audioRequestedAt: Date, audioPublicId: String,
+    videoRequestedAt: Date, videoUrl: String,
+  },
   instagram: { type: destination, default: () => ({}) },
   leaseUntil: { type: Date, default: () => new Date(0) }, lastError: String, publishedAt: Date,
 }, { timestamps: true }));
