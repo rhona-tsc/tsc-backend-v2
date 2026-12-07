@@ -71,3 +71,25 @@ test('evening backgrounds use the matching band photo and saved crop, with a saf
   assert.equal(result.histories['funk-royale'].examples[0].image, example.image);
   assert.equal(buildPublicPerformanceHistory(acts, venues).venueHistories.v.examples[0].image, '');
 });
+
+test('band history database query excludes removed venues and retains visibility flag', async () => {
+  const { default: Act } = await import('../models/actModel.js');
+  const { default: Venue } = await import('../models/venueModel.js');
+  const { getPublicPerformanceHistory, invalidatePublicPerformanceHistory } = await import('../services/publicPerformanceHistory.js');
+  const originals = [Act.find, Venue.find];
+  let filter, projection;
+  Act.find = () => ({ select: () => ({ lean: async () => [] }) });
+  Venue.find = query => {
+    filter = query;
+    return { select: fields => { projection = fields; return { lean: async () => [] }; } };
+  };
+  try {
+    invalidatePublicPerformanceHistory();
+    await getPublicPerformanceHistory();
+    assert.deepEqual(filter, { publicListingSuppressed: { $ne: true } });
+    assert.ok(projection.split(' ').includes('publicListingSuppressed'));
+  } finally {
+    [Act.find, Venue.find] = originals;
+    invalidatePublicPerformanceHistory();
+  }
+});

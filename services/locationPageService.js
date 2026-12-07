@@ -77,7 +77,7 @@ export const getLocationPages = async () => {
   const [acts, musicians, venues] = await Promise.all([
     Act.find({ status: { $in: publicActStatuses } }).select('tscName name slug tscDescription description genre images.url images.locationCrop coverImage.url lineups.bandMembers.musicianId lineups.bandMembers.email lineups.bandMembers.firstName lineups.bandMembers.lastName reviews').lean(),
     Musician.find({}).select('email firstName lastName basicInfo.firstName basicInfo.lastName address.county').lean(),
-    Venue.find({}).select('name aliases county photoUrl photoAlt visits.actName visits.actId visits.eventDate').lean(),
+    Venue.find({ publicListingSuppressed: { $ne: true } }).select('name aliases county photoUrl photoAlt publicListingSuppressed visits.actName visits.actId visits.eventDate').lean(),
   ]);
   cache = buildLocationPages(acts, musicians, venues);
   expires = Date.now() + 60000;

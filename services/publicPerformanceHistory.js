@@ -57,7 +57,7 @@ export async function getPublicPerformanceHistory() {
   if (cached && Date.now() < expires) return cached;
   const [acts, venues] = await Promise.all([
     Act.find({ status: { $in: publicActStatuses } }).select('name tscName slug images.url images.locationCrop coverImage.url reviews._id reviews.reviewId reviews.eventLocation reviews.comment').lean(),
-    Venue.find({}).select('name aliases county visits.actName visits.actId visits.eventDate').lean(),
+    Venue.find({ publicListingSuppressed: { $ne: true } }).select('name aliases county publicListingSuppressed visits.actName visits.actId visits.eventDate').lean(),
   ]);
   cached = buildPublicPerformanceHistory(acts, venues);
   expires = Date.now() + 60000;

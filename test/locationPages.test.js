@@ -37,3 +37,34 @@ test('reviews require verification and a county match; duplicates and emails are
   assert.ok(!JSON.stringify(data).includes('private@example.test'));
   assert.equal(data.essex.reviews.length, 0);
 });
+
+test('county cards and venue examples exclude venues removed from public listings', () => {
+  const data = buildLocationPages([], [], [
+    { _id: 'visible', name: 'Open Hall', county: 'Greater London' },
+    { _id: 'removed', name: 'Dulwich College', county: 'Greater London', publicListingSuppressed: true,
+      visits: [{ actName: 'Band', eventDate: '2025-01-01' }] },
+  ]);
+  assert.deepEqual(data.london.venues.map(venue => venue.id), ['visible']);
+  assert.ok(!JSON.stringify(data).includes('Dulwich College'));
+});
+
+test('county database query excludes suppressed venues and preserves their visibility flag', async () => {
+  const { default: Act } = await import('../models/actModel.js');
+  const { default: Musician } = await import('../models/musicianModel.js');
+  const { default: Venue } = await import('../models/venueModel.js');
+  const { getLocationPages } = await import('../services/locationPageService.js');
+  const originals = [Act.find, Musician.find, Venue.find];
+  let filter, projection;
+  Act.find = Musician.find = () => ({ select: () => ({ lean: async () => [] }) });
+  Venue.find = query => {
+    filter = query;
+    return { select: fields => { projection = fields; return { lean: async () => [] }; } };
+  };
+  try {
+    await getLocationPages();
+    assert.deepEqual(filter, { publicListingSuppressed: { $ne: true } });
+    assert.ok(projection.split(' ').includes('publicListingSuppressed'));
+  } finally {
+    [Act.find, Musician.find, Venue.find] = originals;
+  }
+});
