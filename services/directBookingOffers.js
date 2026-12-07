@@ -1,3 +1,4 @@
+import {canonicalRoleSlot} from '../utils/urgentAllocationPolicy.js';
 import {getRosterPolicy,bookingRosterEligibility} from './rosterEligibilityService.js';
 import {validatePaOfferDuties} from '../utils/paAllocation.js';
 import Job from '../models/deputyJobModel.js';
@@ -15,10 +16,10 @@ export async function claimDirectOffer({msg,from,jobs=Job,boards=Board,unavailab
  if(!toE164(from)||toE164(from)!==toE164(msg.phone))return null;
  const board=await boards.findById(msg.bookingBoardItemId).lean();
  if(!board||board.bookingStatus==='cancelled'||activeAllocationHold(board,msg.roleSlotId)||vocalistAllocationBlocked(board,msg.meta.role))return null;
- if((board.assignedMusicians||[]).some(a=>a.roleSlotId===msg.roleSlotId&&['confirmed','accepted'].includes(a.status)&&String(a.musicianId)!==String(msg.musicianId)))return null;
+ if((board.assignedMusicians||[]).some(a=>canonicalRoleSlot(a.roleSlotId)===canonicalRoleSlot(msg.roleSlotId)&&['confirmed','accepted'].includes(a.status)&&String(a.musicianId)!==String(msg.musicianId)))return null;
  const busy=await boards.exists({_id:{$ne:board._id},eventDateISO:board.eventDateISO,bookingStatus:{$ne:'cancelled'},assignedMusicians:{$elemMatch:{musicianId:msg.musicianId,status:{$in:['accepted','confirmed']},withdrawnAt:null}}});
  if(busy||await unavailable({musicianId:String(msg.musicianId),phone:msg.phone,dateISO:board.eventDateISO,formattedAddress:board.address}))return null;
- return jobs.findOneAndUpdate({_id:msg.meta.directOfferJobId,'automation.bookingBoardItemId':board._id,'automation.roleSlotId':msg.roleSlotId,directOfferRecipients:{$elemMatch:{musicianId:msg.musicianId,approvedDeputy:true,revoked:{$ne:true}}},$or:[{status:'open'},{status:'allocated',allocatedMusicianId:msg.musicianId}]},{$set:{status:'allocated',workflowStage:'direct_offer_accepted',allocatedMusicianId:msg.musicianId,allocatedAt:new Date()}},{new:true});
+ return jobs.findOneAndUpdate({_id:msg.meta.directOfferJobId,excludedMusicianIds:{$ne:msg.musicianId},'automation.bookingBoardItemId':board._id,'automation.roleSlotId':msg.roleSlotId,directOfferRecipients:{$elemMatch:{musicianId:msg.musicianId,approvedDeputy:true,revoked:{$ne:true}}},$or:[{status:'open'},{status:'allocated',allocatedMusicianId:msg.musicianId},{status:'closed',workflowStage:'act_deputy_search','urgentSearch.active':true}]},{$set:{status:'allocated',workflowStage:'direct_offer_accepted',allocatedMusicianId:msg.musicianId,allocatedAt:new Date()}},{new:true});
 }
 export async function handleDirectOfferDecline({msg,replyType,messages=Message,availability=Availability}) {
  await messages.updateOne({_id:msg._id},{$set:{reply:replyType==='NO_LOC'?'no':'unavailable',repliedAt:new Date(),status:'read',deliveryStatus:'read',reminderPausedAt:new Date()}});

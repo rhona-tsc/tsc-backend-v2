@@ -13,6 +13,17 @@ export function canManageDeputyJob(job, user) {
     Boolean(email && [job.createdByEmail, job.managerEmail].map(normalise).includes(email));
 }
 
+export function excludedFromDeputyJob(job, user) {
+  const ids = (job?.excludedMusicianIds || []).map(idOf);
+  const identity = idOf(user?.id || user?._id || user?.userId || user?.musicianId);
+  return ids.length > 0 && (!identity || ids.includes(identity));
+}
+export function maySeeDeputyJob(job, user) {
+  return canManageDeputyJob(job, user) || (!excludedFromDeputyJob(job, user) &&
+    !['draft', 'preview'].includes(job?.status) &&
+    !(job?.status === 'closed' && job?.workflowStage === 'act_deputy_search'));
+}
+
 const publicFields = [
   '_id', 'title', 'instrument', 'requiredInstruments', 'roleRequirements', 'isVocalSlot',
   'date', 'eventDate', 'eventEndDate', 'endDate', 'callTime', 'startTime', 'finishTime', 'endTime',
@@ -26,6 +37,7 @@ const publicFields = [
 export function visibleDeputyJob(job, user) {
   const source = typeof job.toObject === 'function' ? job.toObject() : job;
   if (canManageDeputyJob(source, user)) return source;
+  if (!maySeeDeputyJob(source, user)) return null;
   const safe = pick(source, publicFields);
   const userId = idOf(user?.id || user?._id || user?.userId);
   safe.postedByLabel = normalise(source.createdByEmail) === 'hello@thesupremecollective.co.uk'

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {urgentAllocationMode} from '../utils/urgentAllocationPolicy.js';
 import mongoose from 'mongoose';
 import Board from '../models/bookingBoardItem.js';
 import Job from '../models/deputyJobModel.js';
@@ -38,7 +39,7 @@ export async function runBookingAllocationEscalation({now=new Date(),review=upco
   const rows=await review({now,days:7});const outcomes=[];
   // Release only job-board pauses created by an expired allocation hold.
   const paused=await jobs.find({'automation.allocationHold':true,status:'closed'});
-  for(const job of paused){const board=await boards.findById(job.automation.bookingBoardItemId).lean();if(board&&activeBooking(board)&&!activeAllocationHold(board,job.automation.roleSlotId,now)&&!vocalistAllocationBlocked(board,job.instrument||job.role||job.title)) {job.status='open';job.automation.allocationHold=false;await job.save();}}
+  for(const job of paused){const board=await boards.findById(job.automation.bookingBoardItemId).lean();if(board&&activeBooking(board)&&!activeAllocationHold(board,job.automation.roleSlotId,now)&&!vocalistAllocationBlocked(board,job.instrument||job.role||job.title)) {job.status=urgentAllocationMode(board,now)==='chain_first'?'closed':'open';job.workflowStage=job.status==='closed'?'act_deputy_search':'applications_open';if(job.status==='open'&&!job.automaticNotificationState)job.automaticNotificationState='pending';job.automation.allocationHold=false;await job.save();}}
   for(const row of rows)for(const slot of row.slots){
    if(!row.urgent||slot.confirmed)continue;
    let blocked=slot.hold?'held':slot.clientApprovalRequired?'client_approval_required':slot.vocalistBlocked?'vocalist_confirmation_required':!row.act?'act_not_linked':!slot.fee?'fee_not_recorded':'';

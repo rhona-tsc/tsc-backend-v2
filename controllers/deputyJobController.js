@@ -5,7 +5,7 @@ import BookingAllocationBoard from '../models/bookingBoardItem.js';
 import {activeAllocationHold as bookingRoleHold,vocalistAllocationBlocked} from '../utils/bookingAllocationPolicy.js';
 const deputyRoleOnHold=async job=>{if(!job?.automation?.bookingBoardItemId)return false;const board=await BookingAllocationBoard.findById(job.automation.bookingBoardItemId).lean();return Boolean(board&&(bookingRoleHold(board,job.automation.roleSlotId)||vocalistAllocationBlocked(board,job.instrument||job.requiredInstruments?.[0]||job.title)));};
 import { musicianEmailPreferencesUrl } from '../utils/musicianEmailPreferences.js';
-import { visibleDeputyJob } from '../utils/deputyJobVisibility.js';
+import { visibleDeputyJob, maySeeDeputyJob, excludedFromDeputyJob } from '../utils/deputyJobVisibility.js';
 import { cloudinaryImage } from "../utils/cloudinaryImage.js";
 // controllers/deputyJobController.js
 import Stripe from "stripe";
@@ -1863,7 +1863,7 @@ const runMatcherForJob = async ({
   };
 };
 
-const getMatchedMusiciansForJob = async (job) => {
+export const getMatchedMusiciansForJob = async (job) => {
   const requiredInstruments = normaliseList(job?.requiredInstruments);
 
   // Multi-role jobs must be matched role by role. Older/deployed versions of
@@ -2945,6 +2945,9 @@ export const listDeputyJobs = async (req, res) => {
       },
       {
         $project: {
+          excludedMusicianIds: 1,
+          workflowStage: 1,
+          previewMode: 1,
           title: 1,
           date: 1,
           eventDate: 1,
@@ -3053,7 +3056,7 @@ export const listDeputyJobs = async (req, res) => {
       canViewHistorical,
       isOwnApplicationHistory,
       includeHistorical,
-      jobs: jobs.map(job => visibleDeputyJob(withDeputyJobAliases(job), req.user)),
+      jobs: jobs.map(job => visibleDeputyJob(withDeputyJobAliases(job), req.user)).filter(Boolean),
     });
   } catch (error) {
     console.error("❌ listDeputyJobs error:", error);
@@ -3070,6 +3073,7 @@ export const getDeputyJobById = async (req, res) => {
       .findById(req.params.id)
       .select(
         [
+          "excludedMusicianIds",
           "title",
           "instrument",
           "requiredInstruments",
@@ -3168,6 +3172,7 @@ export const getDeputyJobById = async (req, res) => {
             asObjectIdString(application?.musicianId) === requesterId,
         ) || null
       : null;
+    if (!maySeeDeputyJob(job, req.user)) return res.status(404).json({ success: false, message: "Deputy job not found" });
     const safeJob = { ...job, myApplication };
     delete safeJob.applications;
 
@@ -3467,6 +3472,7 @@ export const applyToDeputyJob = async (req, res) => {
   try {
     const job = await deputyJobModel.findById(req.params.id);
 
+    if (job && excludedFromDeputyJob(job, req.user)) return res.status(404).json({ success: false, message: "Deputy job not found" });
     if(await deputyRoleOnHold(job))return res.status(409).json({success:false,message:"This allocation is on hold. Release the hold before continuing."});
     if (!job) {
       return res.status(404).json({

@@ -1,3 +1,6 @@
+import {canonicalRoleSlot, urgentAllocationMode} from '../utils/urgentAllocationPolicy.js';
+import {ensureUrgentDeputySearch} from '../services/urgentDeputySearch.js';
+import {queueBookingWithdrawalNotice} from '../services/bookingWithdrawalNotices.js';
 import {regionalLineup} from '../utils/regionalLineup.js';
 import { findBookingReplyBySid } from '../services/bookingReplyTarget.js';
 import {paAllocationState,paDuties,paDutyOnlyDecline,assignmentAfterPaOffer,validatePaOfferDuties} from '../utils/paAllocation.js';
@@ -485,7 +488,7 @@ export const updateBoardRoleSlot = async (msg, changes = {}) => {
   const apply = (entries = []) => {
     let matched = false;
     const updated = entries.map((entry) => {
-      if (entry?.roleSlotId === msg.roleSlotId || (msg.enquiryId && entry?.offerRequestId === msg.enquiryId)) {
+      if (canonicalRoleSlot(entry?.roleSlotId) === canonicalRoleSlot(msg.roleSlotId) || (msg.enquiryId && entry?.offerRequestId === msg.enquiryId)) {
         matched = true;
         return { ...(entry.toObject?.() || entry), ...changes };
       }
@@ -713,6 +716,7 @@ export const withdrawAllocatedBooking = async ({ board, assignment, user, reason
       : {}),
   };
   await board.save();
+  await queueBookingWithdrawalNotice({ board, assignment, now });
 
   // A withdrawal must be visible on both representations of an imported gig.
   const sourceBooking = await resolveSourceBooking(board);
@@ -722,39 +726,7 @@ export const withdrawAllocatedBooking = async ({ board, assignment, user, reason
   if(mongoose.connection.readyState===1) await mongoose.connection.db.collection('calendardeclineconfirmations').updateMany(
     {boardId:board._id,musicianId:assignment.musicianId,state:'pending'},{$set:{state:'handled',reason:'Explicit booking withdrawal received',handledAt:now}});
 
-  if (needsVocalistApproval) {
-    const adminEmail = String(
-      process.env.ALLOCATION_FAILURE_EMAIL ||
-        process.env.ADMIN_EMAIL ||
-        "rhona@thesupremecollective.co.uk",
-    ).trim();
-    const adminOrigin = String(
-      process.env.ADMIN_FRONTEND_URL || "https://admin.thesupremecollective.co.uk",
-    ).replace(/\/+$/, "");
-    try {
-      await sendEmail({
-        to: adminEmail,
-        subject: `Client approval needed: vocalist unavailable — ${board.bookingRef || board.bookerName || "booking"}`,
-        text: [
-          `${assignment?.name || "The allocated vocalist"} has confirmed that they are unavailable.`,
-          `Booking: ${board.bookingRef || "Not recorded"}`,
-          `Act: ${board.actName || board.actTscName || "Not recorded"}`,
-          `Event date: ${board.eventDateISO || "Not recorded"}`,
-          `Role: ${role}`,
-          "No replacement vocalist has been contacted. Please inform the client and obtain approval before reallocating this role.",
-          `${adminOrigin}/booking-board`,
-        ].join("\n"),
-      });
-      board.allocation.managerApprovalNotifiedAt = new Date();
-      await board.save();
-    } catch (notificationError) {
-      console.warn("Could not email the vocalist client-approval alert", {
-        bookingRef: board.bookingRef,
-        message: notificationError?.message,
-      });
-    }
-    return { route: "manager_approval_required" };
-  }
+  if (needsVocalistApproval) return { route: "manager_approval_required" };
 
   if (activeAllocationHold(board, roleSlotId)) return {route:"allocation_held"};
   if(vocalistAllocationBlocked(board,role))return {route:"vocalist_confirmation_required"};
@@ -764,9 +736,12 @@ export const withdrawAllocatedBooking = async ({ board, assignment, user, reason
   if (deputyJobId && mongoose.isValidObjectId(deputyJobId)) {
     const job = await DeputyJob.findById(deputyJobId);
     if (job) {
-      const urgent = withinAllocationWeek(board.eventDateISO);
+      const urgent = urgentAllocationMode(board) === "parallel";
       job.status = urgent ? "open" : "closed";
       job.workflowStage = urgent ? "applications_open" : "act_deputy_search";
+      job.urgentSearch = null;
+      job.directOfferRecipients = [];
+      job.automaticNotificationState = urgent ? "pending" : "";
       job.allocatedMusicianId = null;
       job.allocatedMusicianSlug = "";
       job.allocatedMusicianName = "";
@@ -790,7 +765,7 @@ export const withdrawAllocatedBooking = async ({ board, assignment, user, reason
         await updateBoardRoleSlot({ bookingBoardItemId: board._id, roleSlotId }, {
           status: "posted_to_job_board", deputyJobId: job._id,
         });
-        return { route: "job_board_reopened", job };
+        // Continue into the approved deputy chain as well as the public board.
       }
     }
   }
@@ -941,7 +916,13 @@ export const withdrawMyBooking = async (req, res) => {
   }
 };
 
-export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
+export const postExhaustedRoleToDeputyBoard = async (msg, act, {bypassUrgent=false, startChain=false}={}) => {
+  msg = {...(msg.toObject?.() || msg), roleSlotId: canonicalRoleSlot(msg.roleSlotId)};
+  const searchBoard = msg.bookingBoardItemId ? await bookingBoardItem.findById(msg.bookingBoardItemId).lean() : null;
+  if ((searchBoard?.assignedMusicians || []).some(a => canonicalRoleSlot(a.roleSlotId) === msg.roleSlotId && !a.withdrawnAt && ['confirmed','accepted'].includes(a.status))) return null;
+  if (searchBoard && !bypassUrgent && urgentAllocationMode(searchBoard) !== 'standard') {
+    return ensureUrgentDeputySearch({msg, act});
+  }
   if(msg.bookingBoardItemId){const current=await bookingBoardItem.findById(msg.bookingBoardItemId).lean();if(current&&(activeAllocationHold(current,msg.roleSlotId)||vocalistAllocationBlocked(current,msg.meta?.role||String(msg.duties||" ").split(" · ")[0])))return null;}
   if(msg.bookingBoardItemId&&act?._id){
     const board=await bookingBoardItem.findById(msg.bookingBoardItemId).lean();
@@ -954,8 +935,8 @@ export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
     }
   }
   if(!(Number(msg.fee)>0))return null;
-  // Earlier offers stay in the act's chain; the final-week review posts
-  // unfilled roles publicly even if an act-deputy offer is still unanswered.
+  // Standard searches wait for the approved chain. Urgent searches enter the
+  // hourly dispatcher above; only exhausted or <48-hour searches publish.
   if (!withinAllocationWeek(msg.meta?.MetaISODate) && msg.bookingBoardItemId && await EnquiryMessage.exists({
     bookingBoardItemId: msg.bookingBoardItemId,
     roleSlotId: msg.roleSlotId,
@@ -965,21 +946,21 @@ export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
     reminderPausedAt: null,
     deliveryStatus: { $in: ["queued", "pending", "sent", "delivered", "read"] },
   })) return null;
-  const existing = await DeputyJob.findOne({
-    "automation.bookingBoardItemId": msg.bookingBoardItemId || null,
-    "automation.roleSlotId": msg.roleSlotId || "",
-    $or: [
-      { status: { $in: ["open", "allocated", "filled"] } },
-      { status: "closed", workflowStage: "act_deputy_search" },
-    ],
-  });
+  const related = await DeputyJob.find({"automation.bookingBoardItemId": msg.bookingBoardItemId || null,
+    $or: [{status: "open"}, {status: "allocated"}, {status: "closed", workflowStage: "act_deputy_search"}]}).sort({createdAt: -1});
+  const existing = related.find(job => canonicalRoleSlot(job.automation?.roleSlotId) === msg.roleSlotId);
   if (existing) {
-    if (existing.status === "closed" && existing.workflowStage === "act_deputy_search") {
-      existing.status = "open";
-      existing.workflowStage = "applications_open";
-      await existing.save();
-      await updateBoardRoleSlot(msg, { status: "posted_to_job_board", deputyJobId: existing._id });
+    existing.automation.roleSlotId = msg.roleSlotId;
+    if (startChain && urgentAllocationMode(searchBoard) === 'chain_first' && !existing.urgentSearch?.exhaustedAt) {
+      existing.status = 'closed'; existing.workflowStage = 'act_deputy_search';
     }
+    const wasPaused = existing.status === "closed";
+    if (!startChain && existing.status === "closed") {
+      existing.status = "open"; existing.workflowStage = "applications_open";
+    }
+    if (!startChain && existing.status === "open" && !existing.automaticNotificationState) existing.automaticNotificationState = "pending";
+    await existing.save();
+    if (wasPaused && !startChain) await updateBoardRoleSlot(msg, {status:"posted_to_job_board", deputyJobId:existing._id});
     return existing;
   }
 
@@ -997,7 +978,9 @@ export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
       if(check.sharedSkillCoverage==='uncovered')essentialRoles=[check.sharedSkill];
     }
   }
-  const job = await DeputyJob.create({
+  const assignment = (searchBoard?.assignedMusicians || []).find(a => canonicalRoleSlot(a.roleSlotId) === msg.roleSlotId);
+  const searchKey = `${msg.bookingBoardItemId}:${msg.roleSlotId}:${assignment?.withdrawnAt ? +new Date(assignment.withdrawnAt) : 'unfilled'}`;
+  const job = await DeputyJob.findOneAndUpdate({"automation.searchKey": searchKey}, {$setOnInsert: {
     essentialRoles,
     title: `${role} needed for ${act?.tscName || act?.name || "band booking"}`,
     instrument: role,
@@ -1016,20 +999,22 @@ export const postExhaustedRoleToDeputyBoard = async (msg, act) => {
     deputyNetAmount: fee,
     paymentStatus: "not_required",
     payoutStatus: "not_ready",
-    status: "open",
-    workflowStage: "applications_open",
+    status: startChain ? "closed" : "open",
+    workflowStage: startChain ? "act_deputy_search" : "applications_open",
+    automaticNotificationState: startChain ? "" : "pending",
     previewMode: false,
     notes: `Automatically posted ${msg.meta?.escalationReason || "after the act deputy list was exhausted"}. Booking ${msg.bookingRef || ""}.`,
     automation: {
+      searchKey,
       source: "booking_allocation",
       bookingBoardItemId: msg.bookingBoardItemId || null,
       bookingRef: msg.bookingRef || "",
       roleSlotId: msg.roleSlotId || "",
       enquiryMessageId: msg._id,
     },
-  });
+  }}, {upsert: true, new: true, setDefaultsOnInsert: true});
   await updateBoardRoleSlot(msg, {
-    status: "posted_to_job_board",
+    status: startChain ? "unfilled" : "posted_to_job_board",
     respondedAt: new Date(),
     deputyJobId: job._id,
   });
@@ -2331,6 +2316,7 @@ export const twilioInboundBooking = async (req, res) => {
     if (msg.meta?.directOfferJobId && replyType !== 'YES') {
       if (normalizePhone(fromRaw)!==normalizePhone(msg.phone)) return res.status(200).send('<Response/>');
       await handleDirectOfferDecline({msg,replyType});
+      if (msg.meta?.urgentSearchJobId) await DeputyJob.updateOne({_id:msg.meta.urgentSearchJobId,'urgentSearch.active':true},{$set:{'urgentSearch.nextStepAt':new Date()}});
       await sendInboundAcknowledgement({to:msg.phone,body:'Thank you for letting us know. Your reply has been recorded. TSC Assistant',isWhatsApp:true});
       return res.status(200).send('<Response/>');
     }
@@ -2610,7 +2596,7 @@ export const twilioInboundBooking = async (req, res) => {
   }
 };
 
-export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
+export async function escalateToNextDeputy(msg, {dryRun=false, urgentSearchJobId=null}={}) {
   try {
     console.log("🟡 escalateToNextDeputy v2 → starting", {
       msgId: msg._id,
@@ -2636,6 +2622,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       ) || act.lineups?.[0];
 
     if (!lineup) {
+      if (urgentSearchJobId) return false;
       console.warn("❗ escalateToNextDeputy: lineup missing");
       await postExhaustedRoleToDeputyBoard(msg, act);
       return false;
@@ -2643,6 +2630,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
 
     // Act forms also carry a UUID lineupId; message records require the subdocument ObjectId.
     msg={...(msg.toObject?.()||msg),lineupId:lineup._id||msg.lineupId};
+    msg.roleSlotId = canonicalRoleSlot(msg.roleSlotId);
     const members = lineup.bandMembers || [];
 
     const rosterBoard = msg.bookingBoardItemId ? await bookingBoardItem.findById(msg.bookingBoardItemId).lean() : await resolveBoardItem(msg.bookingRef);
@@ -2651,10 +2639,14 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
     const role=String(msg.meta?.role || String(msg.duties||"").split(" · ")[0]).trim();
     if (rosterBoard.allocation?.managerApprovalRequired && isVocalRole(role)) return false;
     if(vocalistAllocationBlocked(rosterBoard,role,lineup))return false;
+    if(!dryRun&&!msg.meta?.paDutyTransferOnly&&(rosterBoard.assignedMusicians||[]).some(a=>canonicalRoleSlot(a.roleSlotId)===msg.roleSlotId&&!a.withdrawnAt&&['confirmed','accepted'].includes(a.status)))return false;
     const rosterPolicy=await getRosterPolicy(act._id);
     lineup=regionalLineup(lineup,rosterPolicy,rosterBoard);
+    if (!urgentSearchJobId && urgentAllocationMode(rosterBoard) !== 'standard') {
+      return ensureUrgentDeputySearch({msg, act, dryRun});
+    }
     const paState=paAllocationState({board:rosterBoard,lineup,policy:rosterPolicy});
-    if(paState&&paState.slots.some(s=>s.role===normaliseAllocationRole(role))){
+    if(!urgentSearchJobId && paState&&paState.slots.some(s=>s.role===normaliseAllocationRole(role))){
       if(!dryRun&&msg._id){
         await EnquiryMessage.updateOne({_id:msg._id},{$set:{autoEscalatedAt:new Date()}});
         const pendingSlot=(rosterBoard.assignedMusicians||[]).find(a=>a.roleSlotId===msg.roleSlotId&&a.status==='offered'&&String(a.musicianId)===String(msg.musicianId));
@@ -2662,25 +2654,24 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       }
       return await processBookingPaAllocation(rosterBoard._id,{dryRun});
     }
-    if (withinAllocationWeek(msg.meta?.MetaISODate)) {
-      if (dryRun) return { route: "job_board", reason: "within_seven_days" };
-      await postExhaustedRoleToDeputyBoard({ ...msg, meta: {
-        ...msg.meta, escalationReason: "because the role is unfilled within seven days of the event",
-      } }, act);
-      return false;
+    if (!urgentSearchJobId && urgentAllocationMode(rosterBoard) !== 'standard') {
+      return ensureUrgentDeputySearch({msg, act, dryRun});
     }
     const current=lineup.bandMembers.find(m=>msg.originalBandMemberId && String(m._id)===String(msg.originalBandMemberId))
       || lineup.bandMembers.find(m=>normaliseAllocationRole(m.instrument||m.role).toLowerCase()===normaliseAllocationRole(role).toLowerCase());
     if(replacementGoesToJobBoard({policy:rosterPolicy,member:current,role})) {
+      if(urgentSearchJobId)return false;
       if(dryRun)return {route:'job_board',reason:'role_replacement_policy'};
       await postExhaustedRoleToDeputyBoard({...msg,meta:{...msg.meta,
         escalationReason:'because this role is configured to go directly to the job board'}},act);
       return false;
     }
     const deputies=actRoleDeputies({act,lineup,member:current,role,policy:rosterPolicy,board:rosterBoard,roleSlotId:msg.roleSlotId});
-    const history=await EnquiryMessage.find({bookingBoardItemId:rosterBoard._id,roleSlotId:msg.roleSlotId}).lean();
+    const history=(await EnquiryMessage.find({bookingBoardItemId:rosterBoard._id}).lean()).filter(h=>canonicalRoleSlot(h.roleSlotId)===msg.roleSlotId);
+    const urgentJob = urgentSearchJobId && mongoose.isValidObjectId(urgentSearchJobId) ? await DeputyJob.findById(urgentSearchJobId).lean() : null;
+    const excludedIds = new Set((urgentJob?.excludedMusicianIds || []).map(String));
     // A retry must not create a second request while another deputy is pending.
-    if(history.some(h=>String(h._id)!==String(msg._id)&&!h.reply&&!h.autoEscalatedAt&&!h.reminderPausedAt&&['queued','pending','sent','delivered','read'].includes(h.deliveryStatus))) return true;
+    if(!urgentSearchJobId && history.some(h=>String(h._id)!==String(msg._id)&&!h.reply&&!h.autoEscalatedAt&&!h.reminderPausedAt&&['queued','pending','sent','delivered','read'].includes(h.deliveryStatus))) return true;
     let nextDep,phone;
     for(const deputy of deputies){
       let candidate=deputy;
@@ -2690,16 +2681,17 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       const targetPhone=normalizePhone(candidate.phone||candidate.phoneNumber);
       if(!/^\+\d{10,15}$/.test(targetPhone))continue;
       const targetId=String(candidate.musicianId||'');
+      if(excludedIds.has(targetId))continue;
       if((targetId && targetId===String(msg.musicianId||'')) || (targetPhone && targetPhone===normalizePhone(msg.phone)))continue;
       if(history.some(h=>normalizePhone(h.phone)===targetPhone||(targetId&&String(h.musicianId)===targetId)))continue;
       if((rosterBoard.assignedMusicians||[]).some(a=>a.withdrawnAt&&(String(a.musicianId)===targetId||normalizePhone(a.phone)===targetPhone)))continue;
       if(await findPriorAvailabilityDecline({musicianId:targetId,phone:targetPhone,dateISO:msg.meta.MetaISODate,formattedAddress:msg.formattedAddress}))continue;
       const conflict=await bookingBoardItem.exists({_id:{$ne:rosterBoard._id},eventDateISO:msg.meta.MetaISODate,bookingStatus:{$ne:'cancelled'},assignedMusicians:{$elemMatch:{musicianId:targetId,status:{$in:['confirmed','accepted']}}}});
       if(conflict)continue;
-      if(rosterPolicy?.sharedSkillRequirements?.length){const check=await bookingRosterEligibility({act,lineup,board:rosterBoard,candidate,member:current,roleSlotId:msg.roleSlotId,address:msg.formattedAddress});if(!check.eligible)continue;}
+      if(urgentSearchJobId || rosterPolicy?.sharedSkillRequirements?.length){let check=await bookingRosterEligibility({act,lineup,board:rosterBoard,candidate,member:current,roleSlotId:msg.roleSlotId,address:msg.formattedAddress});check=validatePaOfferDuties(check,msg);if(!check.eligible)continue;}
       nextDep=candidate;phone=targetPhone;break;
     }
-    if(!nextDep){if(dryRun)return {route:"job_board",reason:"act_deputies_exhausted"};await postExhaustedRoleToDeputyBoard(msg,act);return false;}
+    if(!nextDep){if(dryRun)return {route:"job_board",reason:"act_deputies_exhausted"};if(!urgentSearchJobId)await postExhaustedRoleToDeputyBoard(msg,act);return false;}
     if(dryRun)return {route:"act_deputy",musicianId:nextDep.musicianId,name:[nextDep.firstName,nextDep.lastName].filter(Boolean).join(" "),phone};
 
     // ---------------------------------------------------
@@ -2725,6 +2717,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       formattedDate: msg.formattedDate,
       formattedAddress: msg.formattedAddress,
       meta: {
+        ...(urgentSearchJobId ? {urgentSearchJobId, directOfferJobId: urgentSearchJobId} : {}),
         actName: msg.meta?.actName,
         role: msg.meta?.role || String(msg.duties || "Musician").split(" · ")[0].trim(),
         MetaActId: msg.meta?.MetaActId,
@@ -2740,6 +2733,11 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       deliveryStatus: "queued",
       status: "queued",
     });
+
+    if (urgentSearchJobId) await DeputyJob.updateOne({_id:urgentSearchJobId}, {$push:{directOfferRecipients:{
+      musicianId:nextDep.musicianId || nextDep._id,firstName:nextDep.firstName || '',email:nextDep.email || '',
+      phone,approvedDeputy:true,revoked:false,enquiryId:newBookingId,offeredAt:new Date(),
+    }}});
 
     await AvailabilityModel.findOneAndUpdate(
       {
@@ -2808,6 +2806,8 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       },
     });
 
+    if (urgentSearchJobId && !wa?.sid) throw new Error('Urgent offer outcome needs reconciliation: no message SID');
+
     await EnquiryMessage.updateOne(
       { _id: created._id },
       { $set: { messageSid: wa?.sid || null, deliveryStatus: "sent" } }
@@ -2823,7 +2823,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
       phone,
       status: "offered",
       candidateSource: "act_deputy",
-      deputyJobId: null,
+      deputyJobId: urgentSearchJobId || null,
       offerRequestId: newBookingId,
       offeredAt: new Date(),
       respondedAt: null,
@@ -2863,6 +2863,7 @@ export async function escalateToNextDeputy(msg, {dryRun=false}={}) {
 
   } catch (err) {
     console.error("❌ escalateToNextDeputy v2 ERROR:", err);
+    if (urgentSearchJobId) throw err;
     return false;
   }
 }

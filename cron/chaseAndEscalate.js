@@ -149,6 +149,7 @@ export const runAvailabilityChasers = createAvailabilityReminderRunner({
 export const runChaseAndEscalation = createBookingReminderRunner({
   Messages: EnquiryMessage,
   prepare: async msg => {
+    if (msg.meta?.urgentSearchJobId) return { active: false };
     const board = msg.bookingBoardItemId
       ? await BookingBoardItem.findById(msg.bookingBoardItemId).lean() : null;
     if (!board || board.bookingStatus === 'cancelled' || board.cancellation?.cancelledAt ||

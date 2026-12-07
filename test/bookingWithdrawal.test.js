@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import Board from '../models/bookingBoardItem.js';
 import Act from '../models/actModel.js';
@@ -25,16 +26,40 @@ async function setup(t) {
  const rows=[keys,other,{...keys,musicianId:'444444444444444444444444',email:'someoneelse@example.test',role:'Drums',roleSlotId:'drums-1'}];
  const board={_id:boardId,bookingRef:'EXAMPLE-BOOKING',actId,eventDateISO:'2099-12-31',address:'Example venue',county:'Hertfordshire',arrivalTime:'17:00',assignedMusicians:rows.map(x=>({...x})),bookingMusicians:rows.map(x=>({...x})),bandLineup:rows.map(x=>({...x})),bookingDetails:{assignedMusicians:rows.map(x=>({...x}))},allocation:{},allocationHolds:[],lineupComposition:['Keyboard','Guitar','Drums'],save:async()=>{}};
  let availability=[],jobs=[];
+ const noticeRows=[];
+ t.mock.method(mongoose.connection,'collection',()=>({updateOne:async(q,u)=>{noticeRows.push({q,u});return {upsertedCount:1}}}));
+ const get=(obj,path)=>path.split('.').reduce((v,k)=>v?.[k],obj);
+ const matches=(job,q)=>Object.entries(q).every(([key,value])=>{
+  if(key==='$or')return value.some(v=>matches(job,v));
+  const actual=get(job,key);
+  if(value&&typeof value==='object'&&!(value instanceof Date)){
+   if('$in' in value)return value.$in.includes(actual);
+   if('$lte' in value)return actual!=null&&+new Date(actual)<=+new Date(value.$lte);
+   if('$lt' in value)return actual!=null&&+new Date(actual)<+new Date(value.$lt);
+  }
+  return value==null?actual==null:String(actual)===String(value);
+ });
+ const result=value=>({lean:async()=>value,then:(resolve,reject)=>Promise.resolve(value).then(resolve,reject)});
+ const set=(job,values)=>{for(const [path,value] of Object.entries(values||{})){const parts=path.split('.');let o=job;for(const k of parts.slice(0,-1))o=o[k]||=( {} );o[parts.at(-1)]=value;}};
+ t.mock.method(Job,'find',q=>({sort:()=>jobs.filter(j=>matches(j,q)),limit:()=>({lean:async()=>jobs.filter(j=>matches(j,q))})}));
+ t.mock.method(Job,'findOneAndUpdate',(q,u,options={})=>{
+  let job=jobs.find(j=>matches(j,q));
+  if(!job&&options.upsert){job={...u.$setOnInsert,_id:'555555555555555555555555',save:async()=>{}};jobs.push(job);}
+  if(job)set(job,u.$set);return result(job||null);
+ });
+ t.mock.method(Job,'updateOne',async(q,u)=>{const job=jobs.find(j=>matches(j,q));if(job)set(job,u.$set);return {modifiedCount:job?1:0};});
  t.mock.method(Board,'findOne',async()=>board);t.mock.method(Board,'findById',()=>({lean:async()=>board,then:(resolve,reject)=>Promise.resolve(board).then(resolve,reject)}));
  t.mock.method(Act,'findById',()=>({lean:async()=>({_id:actId,tscName:'Example band',lineups:[]})}));
  t.mock.method(Policy,'findOne',()=>({lean:async()=>null}));
- t.mock.method(Message,'findOne',()=>({sort:async()=>null}));
+ t.mock.method(Message,'findOne',()=>({sort:()=>result(null)}));
  t.mock.method(Message,'exists',async()=>null);
+ t.mock.method(Message,'find',()=>({lean:async()=>[],select:()=>({lean:async()=>[]})}));
  t.mock.method(Availability,'findOneAndUpdate',async(_filter,update)=>{availability.push(update.$set);return update.$set});
  t.mock.method(Availability,'updateMany',async()=>({modifiedCount:0}));
  t.mock.method(Booking,'findOne',()=>({lean:async()=>({_id:'core-booking'})}));
  const coreWrites=[];
  t.mock.method(Booking.collection,'updateOne',async(_filter,update)=>{coreWrites.push(update.$set);return {modifiedCount:1};});
+ t.mock.method(Job,'findById',id=>result(jobs.find(j=>String(j._id)===String(id))||null));
  t.mock.method(Job,'findOne',async query=>jobs.find(job=>job.automation?.roleSlotId===query['automation.roleSlotId'])||null);
  t.mock.method(Job,'create',async value=>{const job={...value,_id:'555555555555555555555555'};jobs.push(job);return job;});
  const app=express();app.use(express.json());app.use('/api/allocations',allocationRoutes);app.use('/api/booking',bookingRoutes);
@@ -138,7 +163,7 @@ test('a richer core booking cannot overwrite the board’s role hold with an emp
  assert.deepEqual(mergeRowData(board,core).allocationHolds,[hold]);
 });
 
-test('cancellations use the job board through day seven, then the act deputies from day eight',async t=>{
+test('short-notice cancellations still preview the first approved act deputy, including inside 48 hours',async t=>{
  const f=await setup(t);
  const date=new Date();date.setUTCDate(date.getUTCDate()+8);f.board.eventDateISO=date.toISOString().slice(0,10);
  const next='777777777777777777777777';
@@ -147,7 +172,7 @@ test('cancellations use the job board through day seven, then the act deputies f
  t.mock.method(Policy,'findOne',()=>({lean:async()=>null}));
  t.mock.method(Message,'find',()=>({lean:async()=>[]}));
  t.mock.method(Availability,'find',()=>({select:()=>({lean:async()=>[]})}));
- t.mock.method(Musician,'findOne',()=>({select:()=>({lean:async()=>({_id:next,firstName:'Next',lastName:'Deputy',phone:'+447000000002'})})}));
+ t.mock.method(Musician,'findOne',()=>({lean:async()=>({_id:next,firstName:'Next',lastName:'Deputy',phone:'+447000000002'}),select:()=>({lean:async()=>({_id:next,firstName:'Next',lastName:'Deputy',phone:'+447000000002'})})}));
  t.mock.method(Board,'exists',async()=>false);
  // The same prior-decline reader checks booking requests as well as availability.
  t.mock.method(Message,'find',()=>({lean:async()=>[],select:()=>({lean:async()=>[]})}));
@@ -157,7 +182,7 @@ test('cancellations use the job board through day seven, then the act deputies f
  for (const days of [1,7]) {
   const urgentDate=new Date();urgentDate.setUTCDate(urgentDate.getUTCDate()+days);f.board.eventDateISO=urgentDate.toISOString().slice(0,10);
   const urgent=await escalateToNextDeputy({actId,bookingBoardItemId:boardId,bookingRef:f.board.bookingRef,roleSlotId:'keyboard-1',musicianId:person,phone:'+447000000001',fee:400,meta:{role:'Keyboard',MetaISODate:f.board.eventDateISO}},{dryRun:true});
-  assert.equal(urgent.route,'job_board');assert.equal(urgent.reason,'within_seven_days');
+  assert.equal(urgent.route,'act_deputy');assert.equal(String(urgent.musicianId),next);
  }
 });
 
@@ -169,15 +194,16 @@ test('outside seven days an unanswered act-deputy request prevents public postin
 });
 
 test('an exhausted act-deputy chain reopens its paused advert instead of creating a duplicate',async t=>{
- const f=await setup(t);let saved=false;const existing={_id:'555555555555555555555555',status:'closed',workflowStage:'act_deputy_search',save:async()=>{saved=true}};
- t.mock.method(Job,'findOne',async()=>existing);
+ const f=await setup(t);let saved=false;const existing={_id:'555555555555555555555555',automation:{roleSlotId:'keyboard-1'},status:'closed',workflowStage:'act_deputy_search',save:async()=>{saved=true}};
+ t.mock.method(Job,'find',()=>({sort:()=>[existing]}));
+ f.board.assignedMusicians[0].status='unfilled';
  const {postExhaustedRoleToDeputyBoard}=await import('../controllers/allocationController.js');
  const job=await postExhaustedRoleToDeputyBoard({bookingBoardItemId:boardId,bookingRef:'EXAMPLE',roleSlotId:'keyboard-1',fee:400,meta:{role:'Keyboard',MetaISODate:f.board.eventDateISO}},{_id:actId});
  assert.equal(job._id,existing._id);assert.equal(job.status,'open');assert.equal(saved,true);assert.equal(f.jobs.length,0);assert.equal(f.board.assignedMusicians[0].deputyJobId,existing._id);assert.notEqual(f.board.allocation.status,'fully_allocated');
 });
 
 test('a public-job cancellation pauses the advert, releases the old place and falls back only after the act deputies are exhausted',async t=>{
- const f=await setup(t);const states=[];const job={_id:'555555555555555555555555',status:'filled',workflowStage:'booking_confirmed',allocatedMusicianId:person,bookedMusicianId:person,automation:{roleSlotId:'keyboard-1'},applications:[{musicianId:person,status:'booked'}],roleAllocations:[{musicianId:person,role:'Keyboard',status:'booked'}],save:async()=>{states.push(job.status)}};
+ const f=await setup(t);const states=[];const job={_id:'555555555555555555555555',status:'filled',workflowStage:'booking_confirmed',allocatedMusicianId:person,bookedMusicianId:person,automation:{bookingBoardItemId:boardId,roleSlotId:'keyboard-1'},applications:[{musicianId:person,status:'booked'}],roleAllocations:[{musicianId:person,role:'Keyboard',status:'booked'}],save:async()=>{states.push(job.status)}};
  f.jobs.push(job);f.board.assignedMusicians[0].deputyJobId=job._id;t.mock.method(Job,'findById',async()=>job);
  const result=await f.request('/api/allocations');
  assert.equal(result.status,200);assert.deepEqual(states,['closed','open']);assert.equal(job.applications[0].status,'withdrawn');assert.equal(job.roleAllocations[0].status,'cancelled');assert.equal(job.allocatedMusicianId,null);assert.equal(job.bookedMusicianId,null);assert.equal(f.jobs.length,1);
@@ -189,19 +215,20 @@ test('a paused deputy search is a valid persisted job workflow state',()=>{
 });
 
 
-test('inside seven days an unanswered deputy offer does not prevent the urgent public search',async t=>{
+test('inside 48 hours an unanswered deputy offer does not prevent the parallel public search',async t=>{
  const f=await setup(t);const date=new Date();date.setUTCDate(date.getUTCDate()+1);f.board.eventDateISO=date.toISOString().slice(0,10);
+ f.board.assignedMusicians[0].status='unfilled';
  t.mock.method(Message,'exists',async()=>({_id:'pending-deputy'}));
  const {postExhaustedRoleToDeputyBoard}=await import('../controllers/allocationController.js');
  const job=await postExhaustedRoleToDeputyBoard({bookingBoardItemId:boardId,bookingRef:'EXAMPLE',roleSlotId:'keyboard-1',fee:400,meta:{role:'Keyboard',MetaISODate:f.board.eventDateISO}},{_id:actId});
  assert.ok(job);assert.equal(f.jobs.length,1);assert.equal(job.status,'open');
 });
 
-test('an urgent cancellation reopens its existing public job without pausing for act deputies',async t=>{
+test('inside 48 hours a cancellation opens the public job while also running the act search',async t=>{
  const f=await setup(t),date=new Date();date.setUTCDate(date.getUTCDate()+1);f.board.eventDateISO=date.toISOString().slice(0,10);
- const states=[],job={_id:'555555555555555555555555',status:'filled',workflowStage:'booking_confirmed',allocatedMusicianId:person,bookedMusicianId:person,automation:{roleSlotId:'keyboard-1'},applications:[{musicianId:person,status:'booked'}],roleAllocations:[{musicianId:person,role:'Keyboard',status:'booked'}],save:async()=>{states.push(job.status)}};
+ const states=[],job={_id:'555555555555555555555555',status:'filled',workflowStage:'booking_confirmed',allocatedMusicianId:person,bookedMusicianId:person,automation:{bookingBoardItemId:boardId,roleSlotId:'keyboard-1'},applications:[{musicianId:person,status:'booked'}],roleAllocations:[{musicianId:person,role:'Keyboard',status:'booked'}],save:async()=>{states.push(job.status)}};
  f.jobs.push(job);f.board.assignedMusicians[0].deputyJobId=job._id;t.mock.method(Job,'findById',async()=>job);
- const result=await f.request('/api/allocations');assert.equal(result.status,200);assert.equal(result.data.reallocationRoute,'job_board_reopened');assert.deepEqual(states,['open']);assert.equal(f.jobs.length,1);assert.equal(job.roleAllocations[0].status,'cancelled');assert.equal(job.applications[0].status,'withdrawn');assert.equal(f.board.assignedMusicians[0].status,'posted_to_job_board');
+ const result=await f.request('/api/allocations');assert.equal(result.status,200);assert.ok(['act_deputy_chain','job_board_created'].includes(result.data.reallocationRoute));assert.ok(states.length);assert.ok(states.every(s=>s==='open'));assert.equal(f.jobs.length,1);assert.equal(job.roleAllocations[0].status,'cancelled');assert.equal(job.applications[0].status,'withdrawn');assert.equal(f.board.assignedMusicians[0].status,'posted_to_job_board');
 });
 
 

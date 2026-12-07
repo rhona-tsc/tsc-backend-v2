@@ -1,3 +1,6 @@
+import {runUrgentDeputySearches} from './services/urgentDeputySearch.js';
+import {deliverAutomaticDeputyJobNotifications} from './services/automaticDeputyJobNotifications.js';
+import {deliverBookingWithdrawalNotices} from './services/bookingWithdrawalNotices.js';
 import { startHighlightVettingWorker } from './services/socialHighlightVettingWorker.js';
 import { startSocialHighlightImportWorker } from './services/socialHighlightImportWorker.js';
 import {runBookingCalendarSync} from './services/bookingCalendarSync.js';
@@ -795,7 +798,7 @@ app.use("/api/deputy-jobs", deputyJobRouter);
 app.use("/api/email-preferences", musicianEmailPreferencesRoutes);
 app.use("/api/originals", originalsRoutes);
 // Deployment capability only; no roster or musician data is exposed here.
-app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true,paOfferDutySafety:true,cataloguePricingVisibility:true,whatsappDeliveryProgress:true,savedClientAutomationWording:true,djEventDetailsReminders:true,bookingFeedbackDecember3:true,musicianDietaryReminders:true}));
+app.get('/api/roster-capabilities', (_req,res)=>res.json({version:1,urgentDeputyChain:true,urgentDeputyIntervalMinutes:60,parallelDeputyBoardWithinHours:48,bookingWithdrawalEmails:true,jobRecipientExclusions:true,regionalPools:true,allocationExclusions:true,samePersonRoleExclusions:true,bookingRoleUpgrades:true,sharedDeputySkills:true,transportPriority:true,vocalistLineupEligibility:true,roleReplacementRouting:true,regionalOriginals:true,paAllocationSequencing:true,paOfferDutySafety:true,cataloguePricingVisibility:true,whatsappDeliveryProgress:true,savedClientAutomationWording:true,djEventDetailsReminders:true,bookingFeedbackDecember3:true,musicianDietaryReminders:true}));
 app.use("/api/regular-deputies", regularDeputiesRoutes);
 app.use("/api/deputy-recruitment", deputyRecruitmentRoutes);
 app.use("/api/venue-email-preferences", venueEmailPreferencesRoutes);
@@ -957,6 +960,13 @@ cron.schedule('* * * * *', () => {
   runBookingCalendarSync().catch(error => console.error('Booking diary sync failed:', error.message));
   runBookingMusicianHandovers().catch(error => console.error('Musician handover check failed:', error.message));
 }, {timezone: 'Europe/London', noOverlap: true});
+
+// Short-notice chains widen hourly; the minute scheduler also catches the 48-hour boundary.
+cron.schedule('* * * * *', async () => {
+  try { await runUrgentDeputySearches(); } catch (e) { console.error('Urgent deputy search failed', e.message); }
+  try { await deliverAutomaticDeputyJobNotifications(); } catch (e) { console.error('Automatic job notifications failed', e.message); }
+  try { await deliverBookingWithdrawalNotices(); } catch (e) { console.error('Withdrawal notice delivery failed', e.message); }
+}, { timezone: 'Europe/London', noOverlap: true });
 
 // Notify other applicants after an allocation, respecting their separate preference.
 cron.schedule('* * * * *', () => {

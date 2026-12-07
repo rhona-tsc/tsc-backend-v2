@@ -1,3 +1,5 @@
+import Job from '../models/deputyJobModel.js';
+import {excludedFromDeputyJob} from '../utils/deputyJobVisibility.js';
 import BookingBoardItem from '../models/bookingBoardItem.js';
 import {activeAllocationHold,vocalistAllocationBlocked} from '../utils/bookingAllocationPolicy.js';
 import { musicianOpportunityAllowed } from './musicianEmailPreferenceService.js';
@@ -590,8 +592,9 @@ const buildTextEmail = ({ musician, job, applyUrl }) => {
     .join("\n");
 };
 
-export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => {
+export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [], onResult }) => {
   const results = [];
+  const record = async row => { results.push(row); if (onResult) { try { await onResult(row); } catch (error) { error.receiptPersistenceFailed = true; throw error; } } };
   let hasSentBccCopy = false;
 
   const frontendBaseUrl = normaliseBaseUrl(process.env.ADMIN_FRONTEND_URL);
@@ -609,8 +612,13 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
       const phone = musician?.phone || musician?.phoneNumber || "";
 
       try {
+        if (excludedFromDeputyJob(job, { id: musicianId })) continue;
+        if (job.automation?.bookingBoardItemId) {
+          const live = await Job.findById(job._id).select("status excludedMusicianIds").lean();
+          if (!live || live.status !== "open" || excludedFromDeputyJob(live, { id: musicianId })) continue;
+        }
         if (!email) {
-          results.push({
+          await record({
             musicianId,
             email: "",
             phone,
@@ -623,7 +631,7 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
         }
 
         if (!await musicianOpportunityAllowed(email, 'deputy')) {
-          results.push({ musicianId, email, phone, channel: 'email', status: 'skipped', sentAt: new Date(), error: 'Unsubscribed from deputy opportunity emails' });
+          await record({ musicianId, email, phone, channel: 'email', status: 'skipped', sentAt: new Date(), error: 'Unsubscribed from deputy opportunity emails' });
           continue;
         }
 
@@ -633,7 +641,7 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
           dateISO: String(job.eventDate).slice(0, 10),
           formattedAddress: buildLocation(job),
         })) {
-          results.push({ musicianId, email, phone, channel: 'email', status: 'skipped',
+          await record({ musicianId, email, phone, channel: 'email', status: 'skipped',
             sentAt: new Date(), error: 'Already unavailable for this date or location' });
           continue;
         }
@@ -641,7 +649,7 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
         if(job.automation?.bookingBoardItemId){
           const board=await BookingBoardItem.findById(job.automation.bookingBoardItemId).lean();
           if(board&&(activeAllocationHold(board,job.automation.roleSlotId)||vocalistAllocationBlocked(board,job.instrument||job.requiredInstruments?.[0]||job.title))){
-            results.push({musicianId,email,phone,channel:'email',status:'skipped',sentAt:new Date(),error:'Allocation role is on hold'});continue;
+            await record({musicianId,email,phone,channel:'email',status:'skipped',sentAt:new Date(),error:'Allocation role is on hold'});continue;
           }
         }
         const applyUrl = `${frontendBaseUrl}/deputy-jobs/${job?._id}`;
@@ -650,7 +658,7 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
         const html = buildHtmlEmail({ musician, job, applyUrl });
         const shouldBccThisEmail = Boolean(DEPUTY_JOB_BCC_EMAIL) && !hasSentBccCopy;
 
-        await transporter.sendMail({
+        const deliveryReceipt = await transporter.sendMail({
           from: `"${SMTP_FROM_NAME}" <${SMTP_FROM_EMAIL}>`,
           replyTo: SMTP_REPLY_TO,
           to: email,
@@ -666,12 +674,13 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
 
         sentSincePause += 1;
 
-        results.push({
+        await record({
           musicianId,
           email,
           phone,
           channel: "email",
           status: "sent",
+          providerMessageId: deliveryReceipt.messageId || "",
           subject,
           previewText: text,
           previewHtml: html,
@@ -692,7 +701,8 @@ export const notifyMusiciansAboutDeputyJob = async ({ job, musicians = [] }) => 
           sentSincePause = 0;
         }
       } catch (error) {
-        results.push({
+        if (error.receiptPersistenceFailed) throw error;
+        await record({
           musicianId,
           email,
           phone,

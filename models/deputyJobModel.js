@@ -368,6 +368,7 @@ const deputyJobSchema = new mongoose.Schema(
     },
     automation: {
       allocationHold: {type:Boolean,default:false},
+      searchKey: { type: String },
       source: { type: String, default: "" },
       bookingBoardItemId: {
         type: mongoose.Schema.Types.ObjectId,
@@ -383,6 +384,10 @@ const deputyJobSchema = new mongoose.Schema(
         default: null,
       },
     },
+    excludedMusicianIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "musician" }],
+    urgentSearch: { type: mongoose.Schema.Types.Mixed, default: null },
+    automaticNotificationState: { type: String, default: "" },
+    automaticNotificationError: { type: String, default: "" },
     previewMode: { type: Boolean, default: false },
 
     createdBy: {
@@ -436,6 +441,7 @@ const deputyJobSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+deputyJobSchema.index({ "automation.searchKey": 1 }, { unique: true, sparse: true });
 deputyJobSchema.index({ createdAt: -1 });
 deputyJobSchema.index({ status: 1, createdAt: -1 });
 deputyJobSchema.index({ status: 1, jobType: 1 });
