@@ -7,12 +7,15 @@ const column = text => ({ sortcode: 'sort', accountnumber: 'account', firstname:
 export function parseStarlingTemplate(csv) {
   if (typeof csv !== 'string' || csv.length > 100000) throw new Error('Upload the blank Starling CSV template (maximum 100 KB).');
   const rows = parse(csv, { bom: true, skip_empty_lines: true, relax_column_count: true });
-  const headers = rows[0] || [], columns = headers.map(column);
+  const first = rows[0] || [];
+  const hasPreamble = first[0] === 'DO NOT ALTER THIS TEMPLATE' && first.slice(1).every(cell => cell === '');
+  const headers = rows[hasPreamble ? 1 : 0] || [], columns = headers.map(column);
   if (headers.some(h => h.length > 255 || /^[=+@-]/.test(h))) throw new Error('Use the original unedited Starling template headers.');
   const supported = ['sort,account,first,last,business,reference,amount', 'sort,account,first,last,reference,amount', 'sort,account,name,reference,amount'];
   if (!supported.includes(columns.join(','))) throw new Error('These columns do not match a supported Starling payment template. Download the blank CSV template from Starling Bulk Payments, keeping its headers and order.');
-  // Only headers are retained. Any sample payee rows are discarded.
-  return { headers, columns };
+  if (hasPreamble && first.length !== headers.length) throw new Error('The Starling template header has been changed.');
+  // Retain the bank's introductory row and headers. Discard any payee rows.
+  return { headers, columns, ...(hasPreamble ? { preamble: first } : {}) };
 }
 export function starlingBankFingerprint(bank, secret) {
   if (!secret || !/^\d{6}$/.test(bank?.sort_code || '') || !/^\d{8}$/.test(bank?.account_number || '') || !String(bank?.account_name || '').trim()) throw new Error('Complete current bank details are required.');
@@ -39,14 +42,16 @@ export function starlingInstruction(entry, musician, payee, secret) {
 }
 export function starlingCsv(template, instructions) {
   if (!instructions.length || instructions.length > 250) throw new Error('A Starling file must contain between 1 and 250 payments.');
-  const checked = parseStarlingTemplate(template.headers.map(h => `"${h.replaceAll('"', '""')}"`).join(','));
   const quote = text => `"${String(text ?? '').replaceAll('"', '""')}"`;
+  const templateRows = [...(template.preamble ? [template.preamble] : []), template.headers];
+  const checked = parseStarlingTemplate(templateRows.map(row => row.map(quote).join(',')).join('\r\n'));
   const rows = instructions.map(item => checked.columns.map(key => {
     if (key === 'business' && !checked.columns.includes('business')) throw new Error('Unsupported name layout.');
     if (item.legalType === 'BUSINESS' && !checked.columns.includes('business') && !checked.columns.includes('name')) throw new Error('This template cannot represent a business payee. Download the current Starling template.');
     return ({ first: item.firstName, last: item.lastName, business: item.businessName })[key] ?? item[key] ?? '';
   }));
-  return [checked.headers, ...rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
+  const preamble = checked.preamble ? `${checked.preamble.join(',')}\r\n` : '';
+  return preamble + [checked.headers, ...rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
 }
 export async function reserveStarlingClaims(claims, entries, batchId) {
   for (const entry of entries) await claims.findOneAndUpdate({ _id: entry.key, status: 'void' }, { $set: { bookingId: entry.bookingId, musicianId: entry.musicianId, batchId, status: 'reserved', createdAt: new Date() } }, { upsert: true });

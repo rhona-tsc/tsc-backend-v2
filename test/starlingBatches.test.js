@@ -29,6 +29,17 @@ test('the original Starling headers and leading zeros survive CSV export; existi
   assert.ok(!csv.includes('99999999')); assert.equal(csv.split('\r\n')[0], headers.split(',').map(h => `"${h}"`).join(','));
   assert.throws(() => parseStarlingTemplate('Name,Amount,Sort Code,Account Number'), /template/);
 });
+test('the downloaded Starling template keeps its instruction row and actual column headings', () => {
+  const preamble = 'DO NOT ALTER THIS TEMPLATE,,,,,,';
+  const actualHeaders = 'Sort Code,Account Number,First Name,Last Name,Business Name,Reference,Amount (GBP)';
+  const template = parseStarlingTemplate(`${preamble}\r\n${actualHeaders}`);
+  assert.deepEqual(template.headers, actualHeaders.split(','));
+  const csv = starlingCsv(template, [starlingInstruction(entry, musician, payee, 'secret')]);
+  assert.equal(csv.split('\r\n')[0], preamble);
+  assert.equal(csv.split('\r\n')[1], template.headers.map(value => `"${value}"`).join(','));
+  assert.deepEqual(parseStarlingTemplate(csv), template);
+  assert.throws(() => parseStarlingTemplate(`DO NOT ALTER THIS TEMPLATE,,\r\n${actualHeaders}`), /header/);
+});
 test('business and individual names use the correct mutually exclusive columns', () => {
   const businessBank = { ...bank, account_name: 'Player Music Ltd' };
   const businessPayee = { ...validateStarlingPayee(businessBank, { legalType: 'BUSINESS', businessName: 'Player Music Ltd' }), verifiedAt: new Date(), bankFingerprint: starlingBankFingerprint(businessBank, 'secret') };

@@ -128,23 +128,29 @@ export async function invitePaymentTermsParticipants(proposalId) {
   return results;
 }
 
-export async function runBandBalanceUpdates({ asOf = new Date(), preview = false } = {}) {
+export async function runBandBalanceUpdates({ asOf = new Date(), preview = false, bookingIds } = {}) {
   if (mongoose.connection.readyState !== 1) return { enabled: false, reason: 'database_unavailable' };
   const settings = await collection('bandpaymentsettings').findOne({ _id: 'balance-notices' });
   if (!preview && settings?.enabled !== true) return { enabled: false, sent: 0 };
-  const today = DateTime.fromJSDate(new Date(asOf), { zone: 'Europe/London' }).toISODate();
-  const pastStates = await collection('bandpaymentnoticestate').find({ wasOverdue: true }).project({ bookingId: 1 }).limit(1000).toArray();
-  const rows = await collection('bookingboarditems').find({ $or: [{ eventDateISO: { $gte: '2026-11-30' } }, { _id: { $in: pastStates.map(s => s.bookingId) } }] }).maxTimeMS(10000).limit(1000).toArray();
+  const scoped = preview && Array.isArray(bookingIds);
+  const pastQuery = { wasOverdue: true, ...(scoped ? { bookingId: { $in: bookingIds } } : {}) };
+  const pastStates = await collection('bandpaymentnoticestate').find(pastQuery).project({ bookingId: 1 }).limit(1000).toArray();
+  const rowQuery = {
+    $or: [{ eventDateISO: { $gte: '2026-11-30' } }, { _id: { $in: pastStates.map(s => s.bookingId) } }],
+    ...(scoped ? { _id: { $in: bookingIds } } : {}),
+  };
+  const rows = await collection('bookingboarditems').find(rowQuery).maxTimeMS(10000).limit(1000).toArray();
+  const previewStates = preview ? new Map((await collection('bandpaymentnoticestate').find({ bookingId: { $in: rows.map(row => row._id) } }).toArray()).map(state => [state._id, state])) : null;
   const output = [];
   for (const row of rows) {
     if (await collection('bookingboarditems').countDocuments({ bookingRef: row.bookingRef }, { limit: 2 }) > 1) continue;
     const context = await bandConsentContext(row);
     for (const person of context.recipients) {
       const stateId = `${row._id}:${person.musicianId}`;
-      const last = await collection('bandpaymentnoticestate').findOne({ _id: stateId });
+      const last = preview ? previewStates.get(stateId) : await collection('bandpaymentnoticestate').findOne({ _id: stateId });
       if (last?.blocked) { output.push({ bookingId: String(row._id), bookingRef: row.bookingRef, name: person.name, state: 'delivery_needs_checking' }); continue; }
-      const latest = await collection('bookingboarditems').findOne({ _id: row._id });
-      if (!latest || !(await bandConsentContext(latest)).recipients.some(m => m.musicianId === person.musicianId)) continue;
+      const latest = preview ? row : await collection('bookingboarditems').findOne({ _id: row._id });
+      if (!latest || (!preview && !(await bandConsentContext(latest)).recipients.some(m => m.musicianId === person.musicianId))) continue;
       const message = bandNoticeForRecipient(nextBandBalanceUpdate(latest, last, asOf), person);
       if (!message) continue;
       if (preview) output.push({ bookingId: String(row._id), bookingRef: row.bookingRef, eventDate: row.eventDateISO, name: person.name, ...message });
