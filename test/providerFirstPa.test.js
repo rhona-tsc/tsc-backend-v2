@@ -88,3 +88,9 @@ test('an unknown event county cannot bypass the PA prerequisite',()=>{
  assert.ok(paAllocationState(ctx(b)));
  assert.equal(check('andre','Electric Guitar',b).eligible,false);
 });
+test('an unassigned percussion slot uses its approved pool after PA is secured',()=>{
+ const trio={bandMembers:[members[0],members[1],{_id:'percussion',instrument:'Percussion',fee:200,deputies:[p('rodrigo'),p('hector')]}]};
+ const b=board([singer,a('ewan','Bass Guitar',true)]);
+ const action=nextPaActions({...ctx(b),lineup:trio})[0];
+ assert.equal(action.slot.role,'Percussion');assert.deepEqual(action.candidates.map(p=>p.musicianId),['rodrigo','hector']);
+});

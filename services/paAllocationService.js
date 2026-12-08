@@ -38,7 +38,8 @@ export function nextPaActions({board,lineup,policy,history=[],startOriginals=fal
   }
   return s.slots.filter(slot=>!confirmedAllocation(s.assignment(slot))&&!pending(s.assignment(slot))&&!history.some(h=>h.roleSlotId===slot.roleSlotId&&!h.reply&&!h.autoEscalatedAt&&!h.reminderPausedAt&&['queued','pending','sent','delivered','read'].includes(h.deliveryStatus)))
    .map(slot=>{
-    const original=!s.unavailable.has(id(slot.member))&&!history.some(h=>id(h)===id(slot.member))?[slot.member]:[];
+    const hasOriginal=Boolean(slot.member.musicianId||slot.member.firstName||slot.member.name||slot.member.email||slot.member.phoneNumber);
+    const original=hasOriginal&&!s.unavailable.has(id(slot.member))&&!history.some(h=>id(h)===id(slot.member))?[slot.member]:[];
     const deputies=actRoleDeputies({act:{lineups:[lineup]},lineup,member:slot.member,role:slot.role,policy,board,roleSlotId:slot.roleSlotId});
     return {slot,candidates:[...original,...deputies].filter(p=>!s.unavailable.has(id(p))&&!s.assigned.some(a=>sameRosterPerson(a,p)&&a.roleSlotId!==slot.roleSlotId)),duties:[],kind:'remaining_instrument'};
    });
