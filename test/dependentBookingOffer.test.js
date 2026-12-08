@@ -45,3 +45,13 @@ test('expired in-flight claims without a recorded send require review',async()=>
  const f=fixture();f.set({state:'dispatching',leaseUntil:new Date(now.getTime()-1)});await f.runner({now});
  assert.equal(f.stats().sends,0);assert.equal(f.stats().item.state,'needs_review');
 });
+
+test('calendar-only confirmation without the approved fee does not skip the offer',()=>{
+ const p={...plan,offer:{...plan.offer,fee:415,duties:['PA provision']}};
+ const b={...accepted(),assignedMusicians:[...accepted().assignedMusicians.filter(m=>m.musicianId!==p.offer.musicianId),{musicianId:p.offer.musicianId,roleSlotId:p.offer.roleSlotId,status:'confirmed'}]};
+ assert.equal(dependentOfferDecision(p,b),'ready');
+ b.assignedMusicians.at(-1).fee=415;
+ assert.equal(dependentOfferDecision(p,b),'ready');
+ b.assignedMusicians.at(-1).duties=['PA provision'];
+ assert.equal(dependentOfferDecision(p,b),'already-confirmed');
+});

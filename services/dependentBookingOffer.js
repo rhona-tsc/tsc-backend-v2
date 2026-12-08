@@ -12,7 +12,9 @@ export function dependentOfferDecision(plan, board, now = new Date()) {
   const target = members.find(m => m.roleSlotId === plan.offer.roleSlotId);
   if (target && String(target.musicianId) !== String(plan.offer.musicianId)) return 'target-slot-changed';
   if (target && ['declined', 'unavailable', 'withdrawn', 'cancelled', 'replaced'].includes(target.status)) return 'target-unavailable';
-  if (confirmedAllocation(target)) return 'already-confirmed';
+  const feeConfirmed = Number(target?.totalFee ?? target?.fee) === Number(plan.offer.fee);
+  const dutiesConfirmed = (plan.offer.duties || []).every(duty => (target?.duties || []).includes(duty));
+  if (confirmedAllocation(target) && feeConfirmed && dutiesConfirmed) return 'already-confirmed';
   if (target?.status === 'offered') return 'target-already-offered';
   if (!(plan.requires?.length)) return 'prerequisite-required';
   const ready = plan.requires.every(required => members.some(member =>
