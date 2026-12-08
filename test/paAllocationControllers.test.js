@@ -48,3 +48,37 @@ test('automatic dispatch respects allocation holds before creating a PA offer',a
  const {processBookingPaAllocation}=await import('../services/paAllocationService.js');
  const result=await processBookingPaAllocation(ids.board,{dryRun:true});assert.deepEqual(result.actions,[]);
 });
+
+function providerFixture(t){
+ const f=fixture(t);
+ const singer={_id:'aaaaaaaaaaaaaaaaaaaaaaaa',musicianId:'bbbbbbbbbbbbbbbbbbbbbbbb',instrument:'Lead Female Vocal',fee:300};
+ const keys={_id:'cccccccccccccccccccccccc',musicianId:ids.david,instrument:'Keyboard',fee:200,deputies:[]};
+ f.act.lineups[0].bandMembers.push(singer,keys);
+ f.board.lineupComposition=['Lead Female Vocal','Electric Guitar','Bass Guitar','Keyboard'];
+ f.board.allocation={paAllocationStartedAt:new Date()};
+ f.board.assignedMusicians=[{musicianId:singer.musicianId,role:'Lead Female Vocal',roleSlotId:'lead-female-vocal-1',status:'confirmed'}];
+ f.policy.paAllocation={enabled:true,mode:'provider_first',regions:['south'],allowance:125,providers:[{person:person(ids.david),rolePattern:'^Keyboard$'}]};
+ f.req.body.musicianId=ids.paolo;
+ return f;
+}
+test('Band Salsa manual offers and confirmations both hold every ordinary instrument until PA is confirmed',async t=>{
+ const f=providerFixture(t);
+ await offerBookingRole(f.req,f.res);assert.equal(f.res.code,409);assert.match(f.res.body.message,/PA/);
+ const response={...f.res,code:200,body:null};
+ await confirmBookingRole(f.req,response);assert.equal(response.code,409);assert.match(response.body.message,/PA/);
+});
+test('a Band Salsa keys/PA offer carries explicit duties and the saved allowance',async t=>{
+ const f=providerFixture(t);f.req.body.role='Keyboard';f.req.body.roleSlotId='keyboard-1';f.req.body.musicianId=ids.david;f.req.body.fee=325;
+ await offerBookingRole(f.req,f.res);assert.equal(f.res.code,200);assert.equal(f.res.body.dryRun,true);assert.deepEqual(f.res.body.duties,['PA Provision','Sound Engineering']);
+ t.mock.method(Board,'findById',()=>({lean:async()=>f.board}));t.mock.method(Board,'exists',async()=>false);
+ const {processBookingPaAllocation}=await import('../services/paAllocationService.js');
+ const result=await processBookingPaAllocation(ids.board,{dryRun:true});assert.equal(result.actions[0].role,'Keyboard');assert.equal(result.actions[0].fee,325);
+});
+test('a missing original profile is held for review instead of silently selecting their deputy',async t=>{
+ const f=providerFixture(t);f.board.assignedMusicians.push({musicianId:ids.david,role:'Keyboard',roleSlotId:'keyboard-1',status:'confirmed',duties:['PA Provision','Sound Engineering']});
+ f.history.splice(0);t.mock.method(Board,'findById',()=>({lean:async()=>f.board}));t.mock.method(Board,'exists',async()=>false);
+ t.mock.method(Musician,'findById',id=>({lean:async()=>id===ids.paolo?null:{_id:id,phone:'+447000000000'}}));
+ const {processBookingPaAllocation}=await import('../services/paAllocationService.js');
+ const result=await processBookingPaAllocation(ids.board,{dryRun:true});assert.ok(result.actions.some(a=>a.role==='Electric Guitar'&&a.route==='original_contact_needs_review'));
+ assert.ok(!result.actions.some(a=>a.role==='Electric Guitar'&&a.route==='act_deputy'));
+});

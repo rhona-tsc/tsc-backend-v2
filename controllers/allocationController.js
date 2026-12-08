@@ -9,7 +9,7 @@ import {claimDirectOffer, handleDirectOfferDecline} from '../services/directBook
 import {replacementGoesToJobBoard} from '../utils/rosterEligibility.js';
 import { sharedRosterSkillEligibility } from '../utils/sharedRosterSkills.js';
 import { completeDeputyAdvertForAssignment } from '../services/deputyOutcomeEmailService.js';
-import {activeAllocationHold,withinAllocationWeek,vocalistAllocationBlocked,bookingRolePlan} from '../utils/bookingAllocationPolicy.js';
+import {activeAllocationHold,withinAllocationWeek,vocalistAllocationBlocked,bookingRolePlan,assignmentForSlot} from '../utils/bookingAllocationPolicy.js';
 import {normaliseAllocationRole} from '../utils/allocationRoles.js';
 import {confirmedBookingAvailabilityWrite, syncConfirmedBookingAssignments} from '../services/manualBookingConfirmation.js';
 import {runBookingCalendarSync} from '../services/bookingCalendarSync.js';
@@ -1786,6 +1786,15 @@ export const triggerBookingRequests = async (req, res) => {
     let members = Array.isArray(lineup.bandMembers) ? lineup.bandMembers : [];
     const allocationBoard = bookingId||bookingRef ? await resolveBoardItem(bookingId||bookingRef) : await bookingBoardItem.findOne({actId:act._id,eventDateISO:dateISO,bookingStatus:{$ne:'cancelled'}}).lean();
     members=members.filter(m=>!vocalistAllocationBlocked(allocationBoard||{lineupComposition:members.map(p=>p.instrument)},m.instrument,lineup));
+    if(regionalPolicy?.paAllocation?.enabled&&regionalPolicy.paAllocation.mode==='provider_first'){
+      if(!allocationBoard)return res.status(409).json({success:false,message:'Link this request to a booking so vocalist and PA allocation can be checked first.'});
+      const paResult=await processBookingPaAllocation(allocationBoard._id,{dryRun,startOriginals:true});
+      const state=paAllocationState({board:allocationBoard,lineup,policy:regionalPolicy});
+      if(state)members=members.filter(m=>!state.slots.some(s=>String(s.member._id)===String(m._id)));
+      const plan=bookingRolePlan(allocationBoard,lineup);
+      members=members.filter(m=>{const slot=plan.find(s=>String(s.member?._id)===String(m._id));const assignment=slot&&assignmentForSlot(allocationBoard,slot,plan);return !assignment||assignment.withdrawnAt||!['offered','pending','accepted','confirmed'].includes(assignment.status)});
+      if(!members.some(m=>m.instrument))return res.json({success:true,sent:[{paAllocation:paResult}]});
+    }
     if (!members.length) {
       return res.json({
         success: false,
@@ -1857,10 +1866,10 @@ export const triggerBookingRequests = async (req, res) => {
 
     const rosterPolicy = regionalPolicy;
     const paState=paAllocationState({board:allocationBoard||{address},lineup,policy:rosterPolicy});
-    if(paState&&allocationBoard){
+    if(paState&&allocationBoard&&rosterPolicy.paAllocation.mode!=='provider_first'){
       const paResult=await processBookingPaAllocation(allocationBoard._id,{dryRun,startOriginals:true});
       sent.push({paAllocation:paResult});
-      members=members.filter(m=>![paState.guitar.role,paState.bass.role].includes(m.instrument));
+      members=members.filter(m=>!paState.slots.some(s=>s.role===m.instrument));
     }
     for (const originalMember of members) {
       const bookingSlotId=bookingRolePlan(allocationBoard || {},lineup).find(s=>String(s.member?._id)===String(originalMember._id))?.roleSlotId;
@@ -2892,6 +2901,15 @@ export async function sendBookingRequestToLineup({ actId, lineupId, date, addres
   let members = allBookingMembers;
   const allocationBoard=await bookingBoardItem.findOne({actId:act._id,eventDateISO:dateISO,bookingStatus:{$ne:'cancelled'}}).lean();
   members=members.filter(m=>!vocalistAllocationBlocked(allocationBoard||{lineupComposition:members.map(p=>p.instrument)},m.instrument,lineup));
+  const rosterPolicy = await getRosterPolicy(act._id);
+  if(rosterPolicy?.paAllocation?.enabled&&rosterPolicy.paAllocation.mode==='provider_first'){
+    if(!allocationBoard)return {success:false,sent:0,message:'Link this request to a booking so vocalist and PA allocation can be checked first.'};
+    await processBookingPaAllocation(allocationBoard._id,{startOriginals:true});
+    const state=paAllocationState({board:allocationBoard,lineup,policy:rosterPolicy});
+    if(state)members=members.filter(m=>!state.slots.some(s=>String(s.member._id)===String(m._id)));
+    const plan=bookingRolePlan(allocationBoard,lineup);
+    members=members.filter(m=>{const slot=plan.find(s=>String(s.member?._id)===String(m._id));const assignment=slot&&assignmentForSlot(allocationBoard,slot,plan);return !assignment||assignment.withdrawnAt||!['offered','pending','accepted','confirmed'].includes(assignment.status)});
+  }
   const contentSid = process.env.TWILIO_INSTRUMENTALIST_BOOKING_REQUEST_SID; // HXcd99249…
 
   // Resolve every performer fee before sending anything. This makes the
@@ -2917,7 +2935,6 @@ export async function sendBookingRequestToLineup({ actId, lineupId, date, addres
 
   let sent = 0;
 
-  const rosterPolicy = await getRosterPolicy(act._id);
   for (const originalMember of members) {
     const m=selectRosterMember({member:originalMember,lineup,policy:rosterPolicy,address});
     if(!m) continue;

@@ -113,6 +113,8 @@ export function rosterEligibility({
         (m.deputies || []).some((d) => sameRosterPerson(candidate, d)),
     );
   const area = rosterRegion({ region, county, address });
+  const pending = (policy?.pendingMatches || []).find(p => p.blocked && sameRosterPerson(p, candidate));
+  if (pending) return {eligible: false, region: area, reason: pending.reason || 'Confirm this musician’s details before allocating or contacting them.'};
   const primary = member && sameRosterPerson(candidate, member);
   const entry = primary
     ? member

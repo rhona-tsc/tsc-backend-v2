@@ -13,6 +13,8 @@ const schema = new mongoose.Schema(
     },
     regionalOriginals: [{ instrument: String, region: String, primary: mongoose.Schema.Types.Mixed, fee: Number, additionalRoles: [mongoose.Schema.Types.Mixed] }],
     paAllocation: {
+      mode: {type: String, enum: ['instrument_pair', 'provider_first']},
+      providers: [{person, rolePattern: String}],
       enabled: Boolean, regions: [String], guitarRole: String, bassRole: String,
       firstBassProvider: person, guitarProviders: [person], bassProviders: [person],
       allowance: Number, note: String,
@@ -39,7 +41,7 @@ const schema = new mongoose.Schema(
       note: String,
     },
     pendingMatches: [
-      { name: String, role: String, regions: [String], priority: Number },
+      { name: String, musicianId: String, role: String, regions: [String], priority: Number, blocked: Boolean, reason: String },
     ],
   },
   { timestamps: true },

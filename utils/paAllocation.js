@@ -1,6 +1,7 @@
 import {bookingAssignments,bookingRolePlan,confirmedAllocation} from './bookingAllocationPolicy.js';
 import {rosterRegion,sameRosterPerson} from './rosterEligibility.js';
 import {normaliseAllocationRole} from './allocationRoles.js';
+import {providerFirstState,providerFirstEligibility} from './providerFirstPa.js';
 const role=p=>normaliseAllocationRole(p?.role||p?.instrument||p?.meta?.role||String(p?.duties||'').split(' · ')[0]);
 const active=p=>!p?.withdrawnAt&&!['declined','cancelled','removed','unavailable','withdrawn','replaced'].includes(String(p?.status||'').toLowerCase());
 export const paDuties=['PA Provision','Sound Engineering'];
@@ -10,6 +11,7 @@ const id=p=>String(p?.musicianId||p?._id||'');
 const refused=p=>['no','unavailable','withdrawn','declined'].includes(String(p?.reply||p?.status||'').toLowerCase())||Boolean(p?.withdrawnAt);
 export function paAllocationState({board={},lineup,policy,history=[]}={}) {
  const cfg=policy?.paAllocation;
+ if(cfg?.enabled && cfg.mode==='provider_first')return providerFirstState({board,lineup,policy,history});
  if(!cfg?.enabled || !(cfg.regions||['south']).includes(rosterRegion({county:board.county,address:board.address||board.venueAddress})))return null;
  const plan=bookingRolePlan(board,lineup),guitar=plan.find(s=>s.role===cfg.guitarRole),bass=plan.find(s=>s.role===cfg.bassRole);
  if(!guitar?.member||!bass?.member)return null;
@@ -41,6 +43,7 @@ export function paAllocationState({board={},lineup,policy,history=[]}={}) {
 export function paCandidateEligibility({candidate,member,roleSlotId,board,lineup,policy,history=[]}) {
  const state=paAllocationState({board,lineup,policy,history});
  if(!state)return {eligible:true};
+ if(state.cfg.mode==='provider_first')return providerFirstEligibility({state,candidate,member,roleSlotId,board,lineup});
  const slot=state.slots.find(s=>s.roleSlotId===roleSlotId||(!roleSlotId&&s.role===role(member)));
  if(!slot)return {eligible:true};
  const current=state.assignment(slot);

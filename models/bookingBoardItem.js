@@ -22,6 +22,7 @@ const AllocationSchema = new mongoose.Schema(
       default: "not_started",
     },
     lastCheckedAt: { type: Date },
+    paAllocationStartedAt: { type: Date },
     notes: { type: String },
     // optional: who/role gaps you still need
     gaps: [{ instrument: String, needed: Number }],
