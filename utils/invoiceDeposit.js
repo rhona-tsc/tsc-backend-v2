@@ -28,3 +28,15 @@ export const getDepositPaidToInvoiceCompany = (row = {}) => {
   const chargedAmount = Number(row?.payments?.depositChargedAmount || 0);
   return Number.isFinite(chargedAmount) ? Math.max(chargedAmount, 0) : 0;
 };
+
+// Poptop retains its net artist deposit for later settlement. This is a credit
+// against the client's invoice, not a receipt of funds by the invoice company.
+export const getVerifiedAgentInvoiceCredit = (row = {}) => {
+  if (!/poptop/i.test(String(row.agent || row.source || ''))) return 0;
+  const meta = row.importMetadata || {};
+  const net = Number(meta.poptopNetDeposit);
+  const balance = Number(meta.poptopBalanceToCollect);
+  const gross = Number(row.grossValue);
+  if (!(net > 0 && balance > 0 && gross > 0)) return 0;
+  return Math.abs(Math.round((gross - net - balance) * 100)) <= 1 ? net : 0;
+};

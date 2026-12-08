@@ -457,7 +457,7 @@ const buildBalancePaymentEmail = (row, dueToday) => {
  const name=clientNames(row);
  const due=ordinalDate(balanceDueISO(row));
  const subject=dueToday ? 'Automated Reminder: Balance Payment Due' : 'Automated Reminder: Balance Payment Coming Due';
- const lines=[`Hi ${name},`,`Just a gentle reminder that the balance for your booking is due on ${due}.`,'Please find your invoice attached, including the bank transfer details.','If you have already paid, thank you—please disregard this reminder.','Warmest wishes,','Rhona ✨'];
+ const lines=[`Hi ${name},`,dueToday ? "Just a gentle reminder that the balance for your booking is due today." : `Just a gentle reminder that the balance for your booking is due on ${due}.`,'Please find your invoice attached, including the bank transfer details.','If you have already paid, thank you—please disregard this reminder.','Warmest wishes,','Rhona ✨'];
  return {subject,text:lines.join('\n\n'),html:emailShell(lines.map(emailParagraph).join(''))};
 };
 
@@ -865,6 +865,16 @@ export const APPROVED_CLIENT_AUTOMATION_EMAILS = [
   "katyrobertson8880@googlemail.com",
   "danielandisabelle.wedding@gmail.com",
   "oliviaandrob2211@gmail.com",
+
+  "berrimanjoe@gmail.com",
+  "bethandnicwedding2027@outlook.com",
+  "eliya.ferguson@me.com",
+  "hrcurtismitchell@outlook.com",
+  "jenny_marr@hotmail.co.uk",
+  "lauren_weston@hotmail.com",
+  "lottiefrancis@hotmail.co.uk",
+  "paulbeck3001@gmail.com",
+  "thealiuwedding2027@gmail.com",
 ];
 
 export const APPROVED_CLIENT_AUTOMATION_BOOKING_REFS = [
@@ -883,6 +893,16 @@ export const APPROVED_CLIENT_AUTOMATION_BOOKING_REFS = [
   "LMM32609",
   "2Ehgo",
   "260201244092",
+
+  "0bCcU",
+  "260423253782",
+  "261018278454",
+  "260215246482",
+  "260628266731",
+  "260410252559",
+  "260104240090",
+  "IMPORT-2027-06-26-PAUL-BECK",
+  "260913274759",
 ];
 
 const configuredAllowlist = () => new Set([

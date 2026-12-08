@@ -13,7 +13,7 @@ import cloudinary from "../config/cloudinary.js";
 import path from "path";
 import fs from "fs";
 import sendEmail from "../utils/sendEmail.js";
-import { getDepositPaidToInvoiceCompany } from "../utils/invoiceDeposit.js";
+import { getDepositPaidToInvoiceCompany, getVerifiedAgentInvoiceCredit } from "../utils/invoiceDeposit.js";
 import { resolveInvoiceAmounts } from "../utils/invoiceAmounts.js";
 import { createOrReuseBalanceCheckout, fulfilBalanceCheckout, balanceIsPaid } from "../services/bookingBalancePaymentService.js";
 import { finalDetailsDueISO } from "../utils/finalDetailsDueDate.js";
@@ -1132,6 +1132,7 @@ export const buildBoardInvoiceSplit = (rowForInvoice, invoiceCompany) => {
   const calculatedGross = round2(
     passThroughGross + commissionGross + extrasTotal + manualAdjustmentAmount,
   );
+  const agentCredit = getVerifiedAgentInvoiceCredit(rowForInvoice);
   const amounts = resolveInvoiceAmounts({
     storedGross,
     calculatedGross,
@@ -1141,6 +1142,8 @@ export const buildBoardInvoiceSplit = (rowForInvoice, invoiceCompany) => {
 
  return {
   ...amounts,
+  agentCredit,
+  amountDue: round2(Math.max(0, amounts.amountDue - agentCredit)),
   storedGross,
   extrasTotal,
   manualAdjustmentAmount,
@@ -1964,6 +1967,12 @@ export const makeInvoicePdfBuffer = (row, split, invoiceCompany) =>
     offsetY += 18;
   }
 
+  }
+
+  if (Number(split.agentCredit || 0) > 0) {
+    doc.text("Agent-held credit", totalsX, offsetY, { width: 125 });
+    doc.text(`-${formatMoney(split.agentCredit)}`, totalsX + 125, offsetY, { width: 90, align: "right" });
+    offsetY += 18;
   }
 
   if (Number(split.depositPaid || 0) > 0) {
