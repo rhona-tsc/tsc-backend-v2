@@ -11,7 +11,7 @@ const matches=(pattern,value)=>{try{return new RegExp(pattern,'i').test(value)}c
 
 export function providerFirstState({board={},lineup,policy,history=[]}) {
  const cfg=policy.paAllocation,area=rosterRegion({county:board.county,address:board.address||board.venueAddress});
- if(cfg.regions?.length&&!cfg.regions.includes(area))return null;
+ if(cfg.regions?.length&&area&&!cfg.regions.includes(area))return null;
  const plan=bookingRolePlan(board,lineup).filter(s=>s.member);
  const slots=plan.filter(s=>!leadVocalRole(s.role));
  if(!slots.length)return null;

@@ -83,3 +83,8 @@ test('a historical PA-only assignment does not silently confirm sound engineerin
  assert.equal(paAllocationState(ctx(board([singer,incomplete]))).provider,undefined);
  assert.equal(check('andre','Electric Guitar',board([singer,incomplete])).eligible,false);
 });
+test('an unknown event county cannot bypass the PA prerequisite',()=>{
+ const b=board();b.county='';b.address='Venue TBC';
+ assert.ok(paAllocationState(ctx(b)));
+ assert.equal(check('andre','Electric Guitar',b).eligible,false);
+});
