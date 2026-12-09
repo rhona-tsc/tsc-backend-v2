@@ -206,7 +206,7 @@ export const buildIntroEmail = (row) => {
     ? "First Dance"
     : "Off Repertoire";
   const paymentParagraph = isEncoreBooking(row)
-    ? (row.importMetadata?.omitEncorePaymentParagraph ? "" : "Payment for your original booking is arranged through Encore. Any extras agreed separately are invoiced directly.")
+    ? (row.importMetadata?.omitEncorePaymentParagraph ? "" : "Payment for your original booking is arranged through Encore.")
     : hasUnifiedClientDeadline(row) ? "" : `Please also find the balance invoice attached, which is due on ${formatEmailBodyDate(balanceDueISO(row))}. The BACS details are on the footer of the invoice.`;
   const familiarClient = row?.contactRole !== 'agent' && isDirectPaymentSource(row?.agent || row?.source || 'Direct');
   const depositReceived = row?.depositInvoice?.status === 'paid' || Number(row?.payments?.depositChargedAmount || 0) > 0;
