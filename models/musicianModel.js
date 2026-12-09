@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { cleanAudioTitle } from '../services/musicianAudioTitles.js';
 
 const videoModerationFlagSchema = new mongoose.Schema(
   {
@@ -512,6 +513,8 @@ lastLoginAt: { type: Date, default: null, index: true },
 
     coverMp3s: { type: [{ title: String, url: String }], default: [] },
     originalMp3s: { type: [{ title: String, url: String }], default: [] },
+    // Private identity variants used only to clean public audio titles.
+    audioTitlePrivacyAliases: { type: [String], default: [] },
 
     customRepertoire: { type: String, default: "" },
     selectedSongs: [
@@ -593,6 +596,11 @@ profileUpdatedByUser: { type: Boolean, default: false },
 
 musicianSchema.pre("validate", async function (next) {
   try {
+    for (const field of ['coverMp3s', 'originalMp3s']) {
+      for (const [index, track] of (this[field] || []).entries()) {
+        track.title = cleanAudioTitle(track.title, this, {category: field === 'originalMp3s' ? 'original' : 'cover', index});
+      }
+    }
     if (!this.musicianId) this.musicianId = this._id;
 
     if (this.phone) {

@@ -2,6 +2,7 @@ import { enqueueHighlightVetting } from '../services/socialHighlightVettingWorke
 import { mergeSocialHighlightSubmissions } from '../services/socialHighlightSubmission.js';
 import { enqueueSocialHighlight } from '../services/socialHighlightImportWorker.js';
 import { hostedSocialVideo } from '../services/socialHighlightVideoDownload.js';
+import { cleanMusicianAudioLists } from '../services/musicianAudioTitles.js';
 import { getMusicianConnections } from '../services/musicianConnectionsService.js';
 import { musicianDirectoryVisibility, canSeeMusicianInDirectory } from '../services/musicianDirectoryVisibility.js';
 import { findMusicianByIdOrSlug } from '../services/musicianIdentityService.js';
@@ -168,6 +169,8 @@ const sanitizePublicMusician = (doc) => {
       tag: post?.tag || "",
     }));
 
+  // Also protect historical/imported records and direct database updates.
+  Object.assign(sanitized, cleanMusicianAudioLists(doc));
   return sanitized;
 };
 
