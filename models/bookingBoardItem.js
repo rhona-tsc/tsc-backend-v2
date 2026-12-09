@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import {installBookingCalendarSyncHooks} from '../services/bookingCalendarSyncState.js';
+import {installNewBookingClientPreparationHooks} from '../utils/newBookingClientPreparation.js';
 
 const EmailSchema = new mongoose.Schema(
   {
@@ -447,6 +448,10 @@ const BookingBoardItemSchema = new mongoose.Schema(
       }, { _id: false }),
       default: undefined,
     },
+    clientDocumentPreparation: {
+      type: new mongoose.Schema({state:String,nextAttemptAt:Date,completedAt:Date,result:String,lastError:String},{_id:false}),
+      default: undefined,
+    },
     referralDiscountCode: {
       type: String,
       default: undefined,
@@ -494,6 +499,8 @@ const BookingBoardItemSchema = new mongoose.Schema(
 );
 
 installBookingCalendarSyncHooks(BookingBoardItemSchema);
+installNewBookingClientPreparationHooks(BookingBoardItemSchema);
+BookingBoardItemSchema.index({'clientDocumentPreparation.state':1,'clientDocumentPreparation.nextAttemptAt':1});
 BookingBoardItemSchema.index({'calendarSync.state': 1, 'calendarSync.nextAttemptAt': 1});
 BookingBoardItemSchema.index({ "assignedMusicians.musicianId": 1, eventDateISO: 1 });
 BookingBoardItemSchema.index({ "assignedMusicians.email": 1, eventDateISO: 1 });
