@@ -23,6 +23,7 @@ const musicianVideoSubmissionSchema = new mongoose.Schema(
     cloudinaryFormat: { type: String, default: "" },
     cloudinaryResourceType: { type: String, default: "video" },
     generatedThumbnailUrl: { type: String, default: "" },
+    savedStillPublicId: { type: String, default: "" },
     thumbnailPublicId: { type: String, default: "" },
     thumbnailFormat: { type: String, default: "jpg" },
     thumbnailOriginalName: { type: String, default: "" },

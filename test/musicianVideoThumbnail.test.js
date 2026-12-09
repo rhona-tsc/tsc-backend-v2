@@ -44,6 +44,27 @@ test("thumbnail images remain protected from other musicians and mismatched prof
   assert.equal(explicit.mock.callCount(), 0);
 });
 
+test("published submissions with a saved still serve it without reading the original", async t => {
+  const video = fixture(t);
+  video.status = "published";
+  video.savedStillPublicId = "private/independent-still";
+  video.generatedThumbnailUrl = "https://res.cloudinary.com/test/deleted-video/still.jpg";
+  t.mock.method(cloudinary.utils, "private_download_url", (id, format, options) => {
+    assert.equal(id, video.savedStillPublicId);
+    assert.equal(format, "jpg");
+    assert.equal(options.resource_type, "image");
+    return "https://res.cloudinary.com/test/saved.jpg";
+  });
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(url, "https://res.cloudinary.com/test/saved.jpg");
+    return new Response(new Uint8Array([255,216,255]));
+  });
+  const res = response();
+  await getMusicianVideoThumbnail(request(), res);
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body, Buffer.from([255,216,255]));
+});
+
 test("authorised thumbnail delivery sends only image bytes with private caching", async t => {
   const video = fixture(t);
   video.generatedThumbnailUrl = "https://res.cloudinary.com/test/still.jpg";

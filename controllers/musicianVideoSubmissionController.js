@@ -82,7 +82,8 @@ const serialise = (submission, { includeAccessUrl = false } = {}) => ({
   thumbnailOriginalName: submission.thumbnailOriginalName,
   thumbnailReviewStatus: submission.thumbnailReviewStatus,
   thumbnailReviewReason: submission.thumbnailReviewReason,
-  ...(includeAccessUrl ? { accessUrl: signedMediaUrl(submission, 300), accessUrlExpiresInSeconds: 300 } : {}),
+  ...(includeAccessUrl && !(submission.status === "published" && submission.youtubeUrl)
+    ? { accessUrl: signedMediaUrl(submission, 300), accessUrlExpiresInSeconds: 300 } : {}),
 });
 
 const accessibleVideo = async (req) => {
@@ -391,6 +392,9 @@ export const reviewMusicianVideoSubmission = async (req, res) => {
     if (!submission) return res.status(404).json({ success: false, message: "Video submission not found" });
     const decision = clean(req.body?.decision).toLowerCase();
     if (!['approve', 'reject'].includes(decision)) return res.status(400).json({ success: false, message: "Choose approve or reject" });
+    if (submission.status === "published") {
+      return res.status(409).json({ success: false, message: "This video is already published. Manage it in YouTube Studio." });
+    }
     if (decision === "reject") {
       submission.status = "rejected";
       submission.moderationReason = clean(req.body?.reason) || "A clean anonymous version is required";
@@ -405,7 +409,7 @@ export const reviewMusicianVideoSubmission = async (req, res) => {
       return res.status(409).json({ success: false, message: "Check and approve the custom thumbnail before publishing this video" });
     }
     submission = await musicianVideoSubmissionModel.findOneAndUpdate(
-      { _id: submission._id, status: { $ne: "publishing" } },
+      { _id: submission._id, status: { $nin: ["publishing", "published"] } },
       { $set: { status: "publishing", moderationReason: "Approved; publishing to the TSC YouTube channel", reviewedAt: new Date(), reviewedBy: requesterId(req) || null } },
       { new: true },
     );
@@ -429,7 +433,9 @@ export const reviewMusicianVideoSubmission = async (req, res) => {
       await submission.save();
       if (submission.youtubePrivacyStatus !== privacyStatus) throw new Error(`YouTube retained ${submission.youtubePrivacyStatus} visibility; ${privacyStatus} publishing needs attention in YouTube Studio`);
       {
-        await setYoutubeVideoThumbnail({ videoId: youtube.id, mediaUrl: await thumbnailMediaUrl(submission) });
+        await setYoutubeVideoThumbnail({
+          videoId: youtube.id, mediaUrl: await thumbnailMediaUrl(submission, { independent: true }),
+        });
       }
       submission.status = "published";
       submission.publishedAt = new Date();
