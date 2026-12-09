@@ -1,4 +1,5 @@
 import {hasSeparateDetailsReminders,referralSendISO} from '../utils/bookingClientSequence.js';
+import {hasUnifiedClientDeadline} from '../utils/clientDeadlinePolicy.js';
 import { reviewPlanItems, reviewPlanSchedule } from "../utils/reviewRequestPlan.js";
 import { isEncoreBooking } from "../utils/encoreSettlement.js";
 import BookingBoardItem from "../models/bookingBoardItem.js";
@@ -118,10 +119,11 @@ export const buildClientAutomationDigest = ({ rows = [], deliveries = [], todayI
     }));
     const baseDefinitions = String(row.eventDateISO || row.eventDate || "").slice(0, 10) < todayISO
       ? automationDefinitions.filter(definition => definition.intro) : automationDefinitions;
+    const activeBaseDefinitions = baseDefinitions.filter(d => !(hasUnifiedClientDeadline(row) && ([14,16].includes(d.number) || isEncoreBooking(row) && [10,11].includes(d.number))));
     const clientDefinitions = isEncoreBooking(row) ? [
-      ...baseDefinitions.map(d => d.number === 14 ? {...d,number:36} : d),
-      ...(baseDefinitions.some(d=>d.number===16)?[37,38]:[]).map(number => ({number,key:`automation-${number}-event-sheet-playlist`,name:number===37?'Event sheet and playlist due soon':'Event sheet and playlist due today',schedule:(booking,today)=>eventDetailsReminderSchedule(booking,number,today)})),
-    ] : baseDefinitions;
+      ...activeBaseDefinitions.map(d => d.number === 14 ? {...d,number:36} : d),
+      ...(baseDefinitions.some(d=>d.number===16)?[37,38]:[]).map(number => ({number,key:`automation-${number}-event-sheet-playlist`,name:hasUnifiedClientDeadline(row)?`Song suggestions, event sheet and playlists ${number===37?'due soon':'due today'}`:number===37?'Event sheet and playlist due soon':'Event sheet and playlist due today',schedule:(booking,today)=>eventDetailsReminderSchedule(booking,number,today)})),
+    ] : activeBaseDefinitions;
     const additionalDefinitions = [...(hasSeparateDetailsReminders(row)&&!isEncoreBooking(row)?[37,38].map(number=>({number,key:`automation-${number}-event-sheet-playlist`,name:'Event sheet and playlists',schedule:(booking,today)=>eventDetailsReminderSchedule(booking,number,today)})):[]),...(referralSendISO(row)?[{number:23,key:'automation-23-wedding-referral',name:'Wedding referral',schedule:booking=>({plannedISO:referralSendISO(booking),reason:'scheduled'})}]:[])];
     const automations = [...clientDefinitions, ...reviewDefinitions, ...additionalDefinitions].map((definition) => {
       const delivery = deliveryMap.get(`${row._id}|${definition.key}`);

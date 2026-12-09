@@ -464,11 +464,12 @@ const buildBalancePaymentEmail = (row, dueToday) => {
 export const buildUnifiedDeadlineEmail=(row,dueToday)=>{
  const due=ordinalEventDate(row.clientDeadlineISO||balanceDueISO(row));
  const paid=isBalancePaid(row);
- const subject=`Automated Reminder: Song Suggestions, Event Sheet${paid?'':' & Balance'} ${dueToday?'Due Today':'Coming Due Soon'}`;
- const tasks=['Song suggestions',/wedding/i.test(row.eventType||'')?'First dance request':`${specialRequestLabel(row)} request`,'Your completed Event Sheet',...(hasBookedDJ(row)?['Advanced DJ Requests']:[]),'Spotify playlists, if needed',...(!paid?['The outstanding balance']:[])];
+ const encore=isEncoreBooking(row),includeBalance=!paid&&!encore;
+ const subject=`Automated Reminder: Song Suggestions, Event Sheet${includeBalance?' & Balance':''} ${dueToday?'Due Today':'Coming Due Soon'}`;
+ const tasks=['Song suggestions',/wedding/i.test(row.eventType||'')?'First dance request':`${specialRequestLabel(row)} request`,'Your completed Event Sheet',...(hasBookedDJ(row)?['Advanced DJ Requests']:[]),'Spotify playlists, if needed',...(includeBalance?['The outstanding balance']:[])];
  const intro=`Just a gentle reminder that the following are due ${dueToday?'today':`next week on the ${due}`}:`;
- const invoice=paid?'Your balance is recorded as paid—thank you.':'Please find your invoice attached, including the bank transfer details.';
- const disregard=`If you have already completed these details${paid?'':' and paid the balance'}, thank you, and you can disregard this email.`;
+ const invoice=encore?'Payment for your original booking is arranged through Encore.':paid?'Your balance is recorded as paid—thank you.':'Please find your invoice attached, including the bank transfer details.';
+ const disregard=`If you have already completed these details${includeBalance?' and paid the balance':''}, thank you, and you can disregard this email.`;
  const call='If you would like to run through your Event Sheet with me over the phone, please feel free to book a slot directly in my calendar: https://calendly.com/thesupremecollective/call';
  const lines=[`Hi ${clientNames(row)},`,'I hope you are doing well.',intro,tasks.map(t=>`- ${t}`).join('\n'),`[Follow This Link to your Event Sheet](${publicEventSheetUrl(row)})`,invoice,disregard,call,"Any questions, please don't hesitate to reach out.",'Warmest wishes,','Rhona ✨'].filter(Boolean);
  const html=emailShell([emailParagraph(lines[0]),emailParagraph(lines[1]),emailParagraph(intro),`<ul style="margin:0 0 20px;padding-left:24px;font-size:15px;line-height:1.8;">${tasks.map(t=>`<li>${escapeEmailHtml(t)}</li>`).join('')}</ul>`,emailLink('Follow This Link to your Event Sheet',publicEventSheetUrl(row)),invoice?emailParagraph(invoice):'',emailParagraph(disregard),`<p style="margin:0 0 18px;font-size:15px;line-height:1.8;">${automationBodyToHtml(call)}</p>`,emailParagraph("Any questions, please don't hesitate to reach out."),emailParagraph('Warmest wishes,\nRhona ✨').replace('\n','<br />')].join(''));
@@ -1285,7 +1286,7 @@ export const runClientAutomations = async ({
         try {
           await sendClientAutomation({
             automationKey: `automation-${number}-event-sheet-playlist`, automationNumber: number,
-            schedule, email: buildEventDetailsReminderEmail(row, rule),
+            schedule, email: hasUnifiedClientDeadline(row) ? buildUnifiedDeadlineEmail(row, number === 38) : buildEventDetailsReminderEmail(row, rule),
             attachInvoice: eventDetailsExtrasState(row, rule).shouldAttachInvoice, extrasOnly: true,
           });
         } catch { summary.failed += 1; }

@@ -1,12 +1,13 @@
 import { previousWorkingDayISO, finalDetailsDueISO } from "./finalDetailsDueDate.js";
+import {hasUnifiedClientDeadline} from './clientDeadlinePolicy.js';
 
 // Use the calendar Thursday two weeks before the event's week. Subtracting
 // seven days from an already-adjusted invoice deadline would be a day early
 // when Christmas Eve moves the deadline from Thursday to Wednesday.
 export function automation37SendISO(row = {}) {
-  const agreed = String(row.importMetadata?.clientEventSheetDueDateISO || '').match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+  const agreed = String((hasUnifiedClientDeadline(row) && row.clientDeadlineISO) || row.importMetadata?.clientEventSheetDueDateISO || '').match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
   const standard = finalDetailsDueISO({...row,importMetadata:{...row.importMetadata,clientEventSheetDueDateISO:undefined}});
-  if (agreed && agreed !== standard) {
+  if (agreed && (hasUnifiedClientDeadline(row) || agreed !== standard)) {
     const reminder = new Date(`${agreed}T12:00:00.000Z`);
     if (Number.isNaN(reminder.getTime())) return '';
     reminder.setUTCDate(reminder.getUTCDate()-7);
