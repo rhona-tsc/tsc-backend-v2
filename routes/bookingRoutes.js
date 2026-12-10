@@ -53,7 +53,7 @@ import {
 } from "../services/eventSheetSectionNotificationService.js";
 import { resolveBookedActName } from "../utils/bookingDisplayName.js";
 
-import { isEncoreBooking, resolveEncoreSettlement } from "../utils/encoreSettlement.js";
+import { resolveExternallyCollectedSettlement } from "../utils/encoreSettlement.js";
 import { effectiveLineupRoles, lineupDisplayLabel, bookingExtras, additionalMusicianRoles } from "../utils/bookingLineupAdditions.js";
 const router = express.Router();
 // This router also serves the editable client sheet. Private band information
@@ -175,7 +175,7 @@ export const withConfirmedAllocation = async (booking, { BoardModel = BookingBoa
       .select("name tscName images coverImage profileImage videos tscVideos lineups")
       .lean();
   }
-  const encoreTotals = board && isEncoreBooking(board) ? resolveEncoreSettlement(board) : null;
+  const encoreTotals = resolveExternallyCollectedSettlement(board || plain);
   const displayLineup = board ? lineupDisplayLabel(board) : lineupDisplayLabel(plain);
   const boardBookingTotal = Number(board?.grossValue || 0);
   const boardDepositPaid = Number(

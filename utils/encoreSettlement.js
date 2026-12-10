@@ -26,3 +26,19 @@ export function resolveEncoreSettlement(row = {}) {
     remainingAmount, outstandingBalance: remainingAmount,
     paymentArrangement: { provider: 'Encore', arrangedAmount: bookingTotal, extrasPaid } };
 }
+
+// Agency collection is enabled only by an explicit saved booking agreement.
+// An agent name on its own must never remove a client's payment obligation.
+export const originalBookingPaymentProvider = (row = {}) => isEncoreBooking(row)
+  ? 'Encore'
+  : row.importMetadata?.originalBookingCollectedByAgent === true
+    && String(row.importMetadata?.originalBookingPaymentProvider || '').trim()
+    || '';
+export const isOriginalBookingExternallyCollected = (row = {}) => Boolean(originalBookingPaymentProvider(row));
+export function resolveExternallyCollectedSettlement(row = {}) {
+  const provider = originalBookingPaymentProvider(row);
+  if (!provider) return null;
+  const settlement = resolveEncoreSettlement(row);
+  if (!settlement) return null;
+  return {...settlement, paymentArrangement: {...settlement.paymentArrangement, provider}};
+}

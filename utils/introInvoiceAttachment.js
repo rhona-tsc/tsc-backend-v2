@@ -1,5 +1,5 @@
 import { extrasInvoicePdfUrl } from "./automation37Extras.js";
-import { isEncoreBooking } from "./encoreSettlement.js";
+import { isOriginalBookingExternallyCollected } from "./encoreSettlement.js";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { request as httpsRequest } from "node:https";
@@ -423,7 +423,7 @@ const buildIssuedInvoiceAttachments = async (row, invoiceUrl, suffix, options) =
 };
 
 export const buildIntroInvoiceAttachments = async (row, options = {}) => {
-  if (isEncoreBooking(row)) return [];
+  if (isOriginalBookingExternallyCollected(row)) return [];
   return buildIssuedInvoiceAttachments(row, getIntroInvoiceUrl(row), "invoice", options);
 };
 

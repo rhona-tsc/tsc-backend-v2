@@ -4,7 +4,7 @@ import { extraPayments, extrasWithPaymentFraction, partialExtrasReceiptRow } fro
 import { balanceDueISO } from '../utils/balanceDueDate.js';
 // controllers/invoicesController.js
 import { startOfDay, subDays, subHours, isValid, parseISO } from "date-fns";
-import { isEncoreBooking } from "../utils/encoreSettlement.js";
+import { isOriginalBookingExternallyCollected, originalBookingPaymentProvider } from "../utils/encoreSettlement.js";
 import Booking from "../models/bookingModel.js";
 import { enqueueReminder } from "../services/remindersQueue.js"; // BullMQ / Agenda / node-cron wrapper
 import Stripe from "stripe";
@@ -191,7 +191,7 @@ export const scheduleBalance = async (req, res) => {
     // The server is authoritative; old browser helpers must not postpone payment.
     const dueAt = booking.paymentTermsVersion ? computedDue : (dueAtISO ? parseISO(dueAtISO) : computedDue);
     if (!isValid(dueAt)) return res.status(400).json({success:false,message:'Invalid balance due date.'});
-    if (isEncoreBooking(booking)) return res.status(409).json({ success: false, message: "Payment arranged through Encore. Use the extras invoice." });
+    if (isOriginalBookingExternallyCollected(booking)) return res.status(409).json({ success: false, message: `Payment arranged through ${originalBookingPaymentProvider(booking)}. Use the extras invoice.` });
     booking.balanceDueAt = dueAt;
     booking.balanceAmountPence = amountPence;
     booking.balanceStatus = "scheduled";
@@ -277,8 +277,8 @@ export const getOrCreateBalanceLink = async (req, res) => {
     );
     if (!booking) return res.status(404).json({ success: false, message: "Booking not found." });
     const board = await BookingBoardItem.findOne({ bookingRef: booking.bookingId }).lean();
-    if (isEncoreBooking(booking) || isEncoreBooking(board || {})) {
-      return res.status(409).json({ success: false, message: "Payment arranged through Encore. Use the extras invoice." });
+    if (isOriginalBookingExternallyCollected(booking) || isOriginalBookingExternallyCollected(board || {})) {
+      return res.status(409).json({ success: false, message: `Payment arranged through ${originalBookingPaymentProvider(booking) || originalBookingPaymentProvider(board || {})}. Use the extras invoice.` });
     }
     // The amount is calculated from saved booking totals, never a query parameter.
     const client = getStripeClientForCompany(booking.accounting?.invoiceCompany || booking.invoiceCompany);
@@ -472,8 +472,8 @@ export const createInvoicePayLink = async (req, res) => {
       });
     }
 
-    if (isEncoreBooking(booking) && !["addon_deposit", "addon_full"].includes(stageNorm)) {
-      return res.status(409).json({ success: false, message: "Payment arranged through Encore. Use the extras invoice." });
+    if (isOriginalBookingExternallyCollected(booking) && !["addon_deposit", "addon_full"].includes(stageNorm)) {
+      return res.status(409).json({ success: false, message: `Payment arranged through ${originalBookingPaymentProvider(booking)}. Use the extras invoice.` });
     }
     const VAT_RATE = getEffectiveVatRate(booking, DEFAULT_VAT_RATE);
 
@@ -2180,8 +2180,8 @@ export const createBoardInvoice = async (req, res) => {
       });
     }
 
-    if (isEncoreBooking(row) && !isExtrasInvoice) {
-      return res.status(409).json({ success: false, message: "The original booking payment is arranged through Encore. Use an extras invoice for direct client charges." });
+    if (isOriginalBookingExternallyCollected(row) && !isExtrasInvoice) {
+      return res.status(409).json({ success: false, message: `The original booking payment is arranged through ${originalBookingPaymentProvider(row)}. Use an extras invoice for direct client charges.` });
     }
     if (isDepositInvoice && Number(row?.depositInvoice?.gross || 0) <= 0) {
       return res.status(400).json({
@@ -2765,8 +2765,8 @@ export const serveBoardReceiptPdf = async (req, res) => {
     if (!row) return res.status(404).send("Receipt not found");
 
     const invoiceTypeNorm = String(req.query?.invoiceType || "main").toLowerCase();
-    if (isEncoreBooking(row) && invoiceTypeNorm !== "extras") {
-      return res.status(409).send("The original booking payment is arranged through Encore. Use the extras invoice.");
+    if (isOriginalBookingExternallyCollected(row) && invoiceTypeNorm !== "extras") {
+      return res.status(409).send(`The original booking payment is arranged through ${originalBookingPaymentProvider(row)}. Use the extras invoice.`);
     }
 
     let rowForInvoice = {
@@ -2820,8 +2820,8 @@ export const serveBoardInvoicePdf = async (req, res) => {
     const invoiceTypeNorm = String(req.query?.invoiceType || "main").toLowerCase();
     const sharedInvoice = externalClientLink(row, 'invoice');
     if (invoiceTypeNorm === 'main' && sharedInvoice) return res.redirect(302, sharedInvoice);
-    if (isEncoreBooking(row) && invoiceTypeNorm !== "extras") {
-      return res.status(409).send("The original booking payment is arranged through Encore. Use the extras invoice.");
+    if (isOriginalBookingExternallyCollected(row) && invoiceTypeNorm !== "extras") {
+      return res.status(409).send(`The original booking payment is arranged through ${originalBookingPaymentProvider(row)}. Use the extras invoice.`);
     }
 
     const eventDate = firstNonEmpty(row.eventDateISO, row.eventDate, row.date);
