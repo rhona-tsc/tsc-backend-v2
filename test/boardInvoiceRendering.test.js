@@ -109,3 +109,11 @@ test('the existing lunch receipt does not claim that newly added unpaid extras w
   assert.match(text,/Total paid\s*£20\.00/); assert.match(text,/18 November 2026/);
   assert.doesNotMatch(text,/Parking|Wireless Mic|£263\.00|£243\.00/);
 });
+
+test('main invoice renders commission plus Ewan in management without changing client total',async()=>{
+ const row={bookingRef:'MANAGEMENT-EXAMPLE',eventDateISO:'2027-08-20',grossValue:1592,bandSize:3,assignedMusicians:[{name:'Singer',fee:335},{name:'Ewan McIntosh',fee:450},{name:'Drummer',fee:260}],accounting:{commissionGross:0,passThroughGross:1592}};
+ const bmm={...company,brand:'BMM',vatRate:.2},split=buildBoardInvoiceSplit(row,bmm);
+ assert.equal(split.commissionGross,997);assert.equal(split.passThroughGross,595);assert.equal(split.amountDue,1592);assert.equal(split.commissionNet,830.83);assert.equal(split.commissionVat,166.17);
+ const text=(await parse(Uint8Array.from(await makeInvoicePdfBuffer(row,split,bmm)),{version:'v2.0.550'})).text;
+ for(const value of ['£595.00','£997.00','£166.17','£1,592.00'])assert.ok(text.includes(value));
+});

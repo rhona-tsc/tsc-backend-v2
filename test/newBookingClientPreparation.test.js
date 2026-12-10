@@ -18,7 +18,9 @@ test('Encore, external invoices and cancelled rows cannot generate a new main in
  assert.throws(()=>bookingInvoicePreparationDecision({bookingRef:'new'}),/positive agreed total/);
 });
 test('preparation records a recoverable retry and never sends client messages',async()=>{
- const rows=[{_id:'a',bookingRef:'new',eventDateISO:'2027-07-03',grossValue:2000}];let writes=[];
+ const rows=[{_id:'a',bookingRef:'new',eventDateISO:'2027-07-03',grossValue:2000,bandSize:2,assignedMusicians:[{name:'Singer',fee:400},{name:'Bassist',fee:400}]}];let writes=[];
  const result=await preparePendingBookingClientDocuments({deps:{boards:{findOneAndUpdate:async()=>rows.shift(),updateOne:async(q,u)=>writes.push(u)},generate:async()=>{throw Error('temporary provider failure');}},now:()=>new Date('2026-12-09T12:00:00Z')});
  assert.equal(result[0].state,'retry');assert.equal(writes[0].$set['clientDocumentPreparation.state'],'retry');assert.equal(writes[0].$set['clientDocumentPreparation.nextAttemptAt'].toISOString(),'2026-12-09T12:05:00.000Z');
 });
+
+test('new invoices wait for complete fees instead of showing all income as supplier pass-through',()=>{assert.throws(()=>bookingInvoicePreparationDecision({bookingRef:'new',eventDateISO:'2027-07-03',grossValue:2000}),/approved musician fees/);assert.equal(bookingInvoicePreparationDecision({bookingRef:'new',eventDateISO:'2027-07-03',grossValue:2000,bandSize:2,assignedMusicians:[{name:'Singer',fee:400},{name:'Bassist',fee:400}]}),'generate');});

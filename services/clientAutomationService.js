@@ -885,6 +885,13 @@ export const APPROVED_CLIENT_AUTOMATION_EMAILS = [
   "amber.balmforth@btinternet.com",
   "jackterencephilo@gmail.com",
   "rodgson543@gmail.com",
+  "elise.skelding@gmail.com",
+  "india.cornish@icloud.com",
+  "jack.williams2692@gmail.com",
+  "lauraearps@icloud.com",
+  "mattzander17@gmail.com",
+  "samwhitworth1@hotmail.co.uk",
+  "sarahmaymcfadzean@gmail.com",
 ];
 
 export const APPROVED_CLIENT_AUTOMATION_BOOKING_REFS = [
@@ -921,6 +928,13 @@ export const APPROVED_CLIENT_AUTOMATION_BOOKING_REFS = [
   "260614265037",
   "260928276431",
   "1BY7H",
+  "260124242755",
+  "260903273890",
+  "LMM31639",
+  "260508260938",
+  "260811271384",
+  "260628266751",
+  "260919275543",
 ];
 
 const configuredAllowlist = () => new Set([

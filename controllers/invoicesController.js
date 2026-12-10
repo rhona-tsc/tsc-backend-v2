@@ -1,3 +1,4 @@
+import { resolveInvoiceManagementSplit, managementForPaymentStage } from '../utils/invoiceManagementSplit.js';
 import {externalClientLink} from '../utils/bookingClientLinks.js';
 import { extraPayments, extrasWithPaymentFraction, partialExtrasReceiptRow } from '../utils/extraInvoicePayments.js';
 import { balanceDueISO } from '../utils/balanceDueDate.js';
@@ -502,6 +503,15 @@ export const createInvoicePayLink = async (req, res) => {
         message:
           "Invalid stage. Use deposit | full | balance | addon_deposit | addon_full.",
       });
+    }
+
+    if (['full', 'balance'].includes(stageNorm)) {
+      const board = await BookingBoardItem.findOne({$or:[{bookingId:booking._id},{sourceBookingId:booking._id},{bookingRef:booking.bookingId}]}).lean();
+      const source = board || booking.toObject();
+      const fullGross = source.originalBookingTotal ?? source.grossValue ?? source.fee ?? source.amount;
+      const basis = resolveInvoiceManagementSplit(source, {storedGross:fullGross});
+      const allocated = managementForPaymentStage(basis, {stage:stageNorm,fullGross,amountPence:totalPence});
+      if (allocated) ({commissionPence,passThroughPence} = allocated);
     }
 
     const commissionGross = commissionPence / 100;
@@ -1105,7 +1115,8 @@ export const buildBoardInvoiceSplit = (rowForInvoice, invoiceCompany) => {
     };
   }
 
-  const commissionGross = round2(
+  const managementBasis = resolveInvoiceManagementSplit(rowForInvoice, {storedGross});
+  const commissionGross = managementBasis.eligible ? managementBasis.commissionGross : round2(
     accounting.commissionGross ||
       rowForInvoice.netCommission ||
       rowForInvoice.commissionGross ||
@@ -1114,7 +1125,7 @@ export const buildBoardInvoiceSplit = (rowForInvoice, invoiceCompany) => {
       0,
   );
 
-  const passThroughGross = round2(
+  const passThroughGross = managementBasis.eligible ? managementBasis.passThroughGross : round2(
     accounting.passThroughGross ||
       rowForInvoice.passThroughGross ||
       Math.max(
@@ -1152,6 +1163,10 @@ export const buildBoardInvoiceSplit = (rowForInvoice, invoiceCompany) => {
   vatRate,
 
   // Main booking split
+  managementFeeBasis: managementBasis,
+  managementGross: commissionGross,
+  managementNet: commissionSplit.net,
+  managementVat: commissionSplit.vat,
   commissionGross,
   commissionNet: commissionSplit.net,
   commissionVat: commissionSplit.vat,
@@ -2259,6 +2274,9 @@ export const createBoardInvoice = async (req, res) => {
     const split = buildBoardInvoiceSplit(rowForInvoice, invoiceCompany);
     if (isDepositInvoice) {
       applyDepositInvoiceSplit(split, rowForInvoice);
+    }
+    if (!isReceipt && !isExtrasInvoice && !isDepositInvoice && !row.invoicePdfUrl && !row.invoiceUrl && !split.managementFeeBasis?.eligible) {
+      return res.status(409).json({success:false,code:'MUSICIAN_FEES_REQUIRED',message:'Complete the approved musician fees before generating the management-fee invoice split.'});
     }
 
     const actDisplayName = firstNonEmpty(

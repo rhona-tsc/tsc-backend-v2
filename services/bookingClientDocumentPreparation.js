@@ -1,3 +1,4 @@
+import {resolveInvoiceManagementSplit} from '../utils/invoiceManagementSplit.js';
 import {isEncoreBooking} from '../utils/encoreSettlement.js';
 import {externalClientLink} from '../utils/bookingClientLinks.js';
 
@@ -6,6 +7,8 @@ export function bookingInvoicePreparationDecision(row){
  if(isEncoreBooking(row))return 'externally_settled';
  if(row.invoicePdfUrl||row.invoiceUrl||externalClientLink(row,'invoice'))return 'existing_document';
  if(!row.bookingRef||!/^\d{4}-\d{2}-\d{2}$/.test(row.eventDateISO||'')||!(Number(row.grossValue)>0))throw Error('Booking reference, event date and positive agreed total are required for its invoice.');
+ const split=resolveInvoiceManagementSplit(row,{storedGross:row.originalBookingTotal??row.grossValue});
+ if(!split.eligible)throw Error('Complete the approved musician fees before generating the management-fee invoice split: '+split.reason);
  return 'generate';
 }
 
